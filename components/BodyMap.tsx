@@ -3,103 +3,51 @@ import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useApp } from "./App";
 import { Card, H } from "./ui";
-import { Reveal, TiltSlider } from "./motion";
+import { GlideSeg, Reveal, TiltSlider } from "./motion";
 import { MUSCLE_LABEL, STATUS_TEXT, WEEKLY_SET_TARGET, muscleModel, type Muscle, type MuscleState } from "@/lib/muscles";
 import { addDays, fmtDay, today } from "@/lib/stats";
-
-type Shape = { m: Muscle | null; e?: [number, number, number, number, number]; d?: string; r?: [number, number, number, number, number] };
-const mx = (x: number) => 200 - x;
-const mirror = (s: Shape): Shape => ({
-  m: s.m,
-  e: s.e ? [mx(s.e[0]), s.e[1], s.e[2], s.e[3], -s.e[4]] : undefined,
-  d: s.d?.replace(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g, (_, x, y) => `${mx(+x)} ${y}`),
-  r: s.r,
-});
-const both = (s: Shape) => [s, mirror(s)];
-
-const NEUTRAL_FRONT: Shape[] = [
-  { m: null, e: [100, 30, 15, 17, 0] }, { m: null, d: "M93 44 L107 44 L108 58 L92 58 Z" },
-  { m: null, d: "M78 178 L122 178 L117 204 L83 204 Z" },
-  ...both({ m: null, e: [48, 190, 6, 9, 8] }), ...both({ m: null, e: [85, 290, 9, 8, 0] }), ...both({ m: null, e: [84, 372, 9, 6, 0] }),
-];
-const FRONT: Shape[] = [
-  ...both({ m: "traps", d: "M93 56 L76 66 L93 67 Z" }),
-  ...both({ m: "sideDelts", e: [59, 82, 7, 13, 18] }),
-  ...both({ m: "frontDelts", e: [69, 77, 10, 12, -25] }),
-  ...both({ m: "chest", d: "M99 69 L77 71 Q68 86 72 101 Q86 112 99 106 Z" }),
-  ...both({ m: "biceps", e: [60, 117, 8, 18, 10] }),
-  ...both({ m: "forearms", e: [53, 158, 7, 22, 12] }),
-  { m: "abs", r: [88, 110, 24, 66, 8] },
-  ...both({ m: "obliques", d: "M86 112 Q75 117 76 140 Q77 164 86 177 Z" }),
-  ...both({ m: "quads", e: [84, 244, 13, 40, 4] }),
-  ...both({ m: "adductors", d: "M98 208 Q89 222 92 262 L98 262 Z" }),
-  ...both({ m: "calves", e: [84, 331, 9, 28, 3] }),
-];
-const NEUTRAL_BACK: Shape[] = [
-  { m: null, e: [100, 30, 15, 17, 0] }, { m: null, d: "M93 44 L107 44 L108 56 L92 56 Z" },
-  ...both({ m: null, e: [48, 190, 6, 9, 8] }), ...both({ m: null, e: [85, 290, 9, 7, 0] }), ...both({ m: null, e: [84, 368, 9, 6, 0] }),
-];
-const BACK: Shape[] = [
-  { m: "traps", d: "M100 50 L79 66 L88 96 L100 104 L112 96 L121 66 Z" },
-  ...both({ m: "rearDelts", e: [65, 80, 11, 12, -10] }),
-  ...both({ m: "upperBack", d: "M87 97 L99 106 L99 132 Q90 130 85 119 Z" }),
-  ...both({ m: "lats", d: "M84 100 Q71 110 74 134 Q80 154 97 162 L97 136 Q87 133 83 119 Z" }),
-  { m: "lowerBack", r: [88, 160, 24, 24, 6] },
-  ...both({ m: "triceps", e: [59, 115, 8, 18, 8] }),
-  ...both({ m: "forearms", e: [53, 158, 7, 22, 12] }),
-  ...both({ m: "abductors", e: [75, 194, 6, 12, -15] }),
-  ...both({ m: "glutes", e: [88, 203, 13, 15, 0] }),
-  ...both({ m: "hamstrings", e: [86, 252, 12, 36, 3] }),
-  ...both({ m: "calves", e: [85, 322, 11, 26, 3] }),
-];
+import { BACK_BODY, BACK_NEUTRAL, BACK_SHAPES, FRONT_BODY, FRONT_NEUTRAL, FRONT_SHAPES } from "@/lib/bodyShapes";
 
 const heatColor = (h: number) => `hsl(${Math.round(48 - 48 * h)} 100% ${Math.round(58 - 6 * h)}%)`;
 
-function Figure({ shapes, neutral, data, maxG, selected, onPick, label }: {
-  shapes: Shape[]; neutral: Shape[]; data: Map<Muscle, MuscleState>; maxG: number; selected: Muscle | null; onPick: (m: Muscle) => void; label: string;
+function Figure({ side, data, maxG, selected, onPick }: {
+  side: "front" | "back"; data: Map<Muscle, MuscleState>; maxG: number; selected: Muscle | null; onPick: (m: Muscle) => void;
 }) {
-  const draw = (s: Shape, props: React.SVGProps<SVGElement> & Record<string, unknown>, key: string) =>
-    s.e ? <motion.ellipse key={key} cx={s.e[0]} cy={s.e[1]} rx={s.e[2]} ry={s.e[3]} transform={`rotate(${s.e[4]} ${s.e[0]} ${s.e[1]})`} {...(props as object)} />
-      : s.r ? <motion.rect key={key} x={s.r[0]} y={s.r[1]} width={s.r[2]} height={s.r[3]} rx={s.r[4]} {...(props as object)} />
-      : <motion.path key={key} d={s.d} {...(props as object)} />;
+  const shapes = side === "front" ? FRONT_SHAPES : BACK_SHAPES;
+  const val = (ms: Muscle[]) => {
+    const st = ms.map((m) => data.get(m)!);
+    return { heat: Math.max(...st.map((x) => x.heat)), growth: st.reduce((a, x) => a + x.growth, 0) / st.length };
+  };
   return (
-    <div className="flex-1">
-      <svg viewBox="40 8 120 380" className="w-full" role="img" aria-label={`${label} body map`}>
-        <defs>
-          <filter id={`glow-${label}`} x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3.5" /></filter>
-        </defs>
-        {neutral.map((s, i) => draw(s, { fill: "#232326" }, `n${i}`))}
-        {/* growth: muscles tint blue and swell slightly as they develop */}
+    <svg viewBox="6 16 164 314" className="mx-auto h-[440px] w-auto max-w-full" role="img" aria-label={`${side} body map`}>
+      <defs><filter id={`glow-${side}`} x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2.6" /></filter></defs>
+      <path d={side === "front" ? FRONT_BODY : BACK_BODY} fill="#4a4a4f" />
+      <path d={side === "front" ? FRONT_NEUTRAL : BACK_NEUTRAL} fill="#2a2a2d" />
+      {/* growth: muscles tint blue and swell slightly as they develop */}
+      {shapes.map((s, i) => {
+        const rel = Math.min(1, val(s.m).growth / maxG);
+        const sel = selected !== null && s.m.includes(selected);
+        return (
+          <motion.path key={`g${i}`} d={s.d} initial={false}
+            animate={{ fill: `color-mix(in oklab, #2a2a2d, #3b82f6 ${Math.round(rel * 75)}%)`, scale: 1 + rel * 0.05 }}
+            transition={{ type: "spring", stiffness: 120, damping: 18 }}
+            style={{ transformBox: "fill-box", transformOrigin: "center", cursor: "pointer" }}
+            stroke={sel ? "#fff" : "none"} strokeWidth={sel ? 1.2 : 0}
+            onClick={() => onPick(s.m[0])} />
+        );
+      })}
+      {/* heat: warm glow on recently trained muscles, fading over 1 to 3 days */}
+      <g style={{ pointerEvents: "none" }}>
         {shapes.map((s, i) => {
-          const st = data.get(s.m!)!;
-          const rel = Math.min(1, st.growth / maxG);
-          return draw(s, {
-            initial: false,
-            animate: { fill: `color-mix(in oklab, #34343a, #3b82f6 ${Math.round(rel * 70)}%)`, scale: 1 + rel * 0.06 },
-            transition: { type: "spring", stiffness: 120, damping: 18 },
-            style: { transformBox: "fill-box", transformOrigin: "center", cursor: "pointer" },
-            stroke: selected === s.m ? "#fff" : "#000", strokeWidth: selected === s.m ? 1.6 : 1.2,
-            onClick: () => onPick(s.m!),
-          }, `g${i}`);
+          const h = val(s.m).heat;
+          return h > 0.02 ? <motion.path key={`hb${i}`} d={s.d} fill={heatColor(h)} filter={`url(#glow-${side})`} initial={false} animate={{ opacity: Math.min(0.9, h * 1.05) }} /> : null;
         })}
-        {/* heat: warm glow on recently trained muscles, fading over 1 to 3 days */}
-        <g style={{ pointerEvents: "none", mixBlendMode: "screen" }}>
-          {shapes.map((s, i) => {
-            const h = data.get(s.m!)!.heat;
-            return h > 0.02 ? draw(s, { initial: false, animate: { opacity: Math.min(0.95, h * 1.1) }, fill: heatColor(h), filter: `url(#glow-${label})` }, `hb${i}`) : null;
-          })}
-          {shapes.map((s, i) => {
-            const h = data.get(s.m!)!.heat;
-            return h > 0.02 ? draw(s, { initial: false, animate: { opacity: Math.min(0.9, h) }, fill: heatColor(h) }, `h${i}`) : null;
-          })}
-        </g>
-        {/* abs segments */}
-        {label === "Front" && <g stroke="#000" strokeWidth="1" opacity="0.6" style={{ pointerEvents: "none" }}>
-          <line x1="100" y1="112" x2="100" y2="174" /><line x1="89" y1="128" x2="111" y2="128" /><line x1="89" y1="144" x2="111" y2="144" /><line x1="89" y1="160" x2="111" y2="160" />
-        </g>}
-      </svg>
-      <div className="text-center text-[11px] font-semibold uppercase tracking-wide text-muted">{label}</div>
-    </div>
+        {shapes.map((s, i) => {
+          const h = val(s.m).heat;
+          return h > 0.02 ? <motion.path key={`h${i}`} d={s.d} fill={heatColor(h)} initial={false} animate={{ opacity: Math.min(0.92, h) }} /> : null;
+        })}
+      </g>
+    </svg>
   );
 }
 
@@ -109,6 +57,14 @@ export default function BodyMap({ userId }: { userId: number }) {
   const { state } = useApp();
   const [back, setBack] = useState(0);
   const [selected, setSelected] = useState<Muscle | null>(null);
+  const [side, setSide] = useState<"front" | "back">("front");
+  // Tapping a muscle in a list turns the body to the side where that muscle is visible.
+  const pick = (m: Muscle) => {
+    setSelected(m);
+    const onFront = FRONT_SHAPES.some((x) => x.m.includes(m)), onBack = BACK_SHAPES.some((x) => x.m.includes(m));
+    if (side === "front" && !onFront && onBack) setSide("back");
+    if (side === "back" && !onBack && onFront) setSide("front");
+  };
   const asOfDay = back ? addDays(today(), -back) : today();
   const model = useMemo(() => muscleModel(state, userId, { asOfDay }), [state, userId, asOfDay]);
   const data = useMemo(() => new Map(model.map((m) => [m.muscle, m])), [model]);
@@ -123,10 +79,18 @@ export default function BodyMap({ userId }: { userId: number }) {
   return (
     <div>
       <Card className="mt-3 px-2 pt-3">
-        <div className="flex items-start gap-1">
-          <Figure shapes={FRONT} neutral={NEUTRAL_FRONT} data={data} maxG={maxG} selected={selected} onPick={setSelected} label="Front" />
-          <Figure shapes={BACK} neutral={NEUTRAL_BACK} data={data} maxG={maxG} selected={selected} onPick={setSelected} label="Back" />
-        </div>
+        <div className="px-2"><GlideSeg value={side} onChange={setSide} options={[{ v: "front", l: "Front" }, { v: "back", l: "Back" }]} /></div>
+        {/* swipe sideways or tap the switch to turn the body around */}
+        <motion.div className="relative mt-2 touch-pan-y" drag="x" dragConstraints={{ left: 0, right: 0 }} dragElastic={0.2}
+          onDragEnd={(_, i) => { if (Math.abs(i.offset.x) > 60) setSide(side === "front" ? "back" : "front"); }}>
+          <AnimatePresence mode="popLayout" initial={false}>
+            <motion.div key={side} initial={{ opacity: 0, scale: 0.96, filter: "blur(6px)", rotateY: side === "back" ? -25 : 25 }}
+              animate={{ opacity: 1, scale: 1, filter: "blur(0px)", rotateY: 0 }} exit={{ opacity: 0, scale: 0.96, filter: "blur(6px)" }}
+              transition={{ duration: 0.28, ease: [0.2, 0.7, 0.1, 1] }} style={{ transformPerspective: 800 }}>
+              <Figure side={side} data={data} maxG={maxG} selected={selected} onPick={setSelected} />
+            </motion.div>
+          </AnimatePresence>
+        </motion.div>
         <div className="mt-3 grid grid-cols-2 gap-3 px-2 text-[11px] text-muted">
           <div>
             <div className="h-2 rounded-full" style={{ background: `linear-gradient(90deg, #34343a, ${heatColor(0.3)}, ${heatColor(1)})` }} />
@@ -180,15 +144,15 @@ export default function BodyMap({ userId }: { userId: number }) {
 
       {hot.length > 0 && <>
         <H>Still recovering</H>
-        <Chips list={hot} onPick={setSelected} sub={(m) => m.hoursToFresh > 0 ? `~${Math.round(m.hoursToFresh)} h` : ""} />
+        <Chips list={hot} onPick={pick} sub={(m) => m.hoursToFresh > 0 ? `~${Math.round(m.hoursToFresh)} h` : ""} />
       </>}
       {ready.length > 0 && <>
         <H>Ready to train</H>
-        <Chips list={ready} onPick={setSelected} sub={(m) => ago(m.hoursSince)} />
+        <Chips list={ready} onPick={pick} sub={(m) => ago(m.hoursSince)} />
       </>}
       {under.length > 0 && <>
         <H>Under {WEEKLY_SET_TARGET} sets this week</H>
-        <Chips list={under} onPick={setSelected} sub={(m) => `${Math.round(m.setsThisWeek * 10) / 10}/${WEEKLY_SET_TARGET}`} />
+        <Chips list={under} onPick={pick} sub={(m) => `${Math.round(m.setsThisWeek * 10) / 10}/${WEEKLY_SET_TARGET}`} />
       </>}
 
       <Card className="mt-6 text-xs text-muted">
