@@ -1,0 +1,167 @@
+import postgres from "postgres";
+import { randomBytes } from "crypto";
+import { SEED_EXERCISES, SEED_TEMPLATES } from "./seed";
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __sql: ReturnType<typeof postgres> | undefined;
+  // eslint-disable-next-line no-var
+  var __schemaReady: Promise<void> | undefined;
+}
+
+function client() {
+  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not set");
+  if (!global.__sql) {
+    global.__sql = postgres(process.env.DATABASE_URL, {
+      prepare: false, // required for Supabase transaction pooler
+      max: 3,
+      idle_timeout: 20,
+      ssl: process.env.DATABASE_URL.includes("localhost") ? false : "require",
+    });
+  }
+  return global.__sql;
+}
+
+export async function db() {
+  const sql = client();
+  if (!global.__schemaReady) global.__schemaReady = ensureSchema(sql).catch((e) => {
+    global.__schemaReady = undefined;
+    throw e;
+  });
+  await global.__schemaReady;
+  return sql;
+}
+
+const SCHEMA = `
+create table if not exists users (
+  id serial primary key,
+  name text not null,
+  color text not null,
+  pin_hash text,
+  api_key text not null,
+  overload_on boolean not null default true,
+  created_at timestamptz not null default now()
+);
+create table if not exists exercises (
+  id serial primary key,
+  name text not null unique,
+  muscle text not null default 'Other',
+  equipment text not null default 'Other'
+);
+create table if not exists exercise_settings (
+  user_id int not null references users(id) on delete cascade,
+  exercise_id int not null references exercises(id) on delete cascade,
+  rep_min int not null default 8,
+  rep_max int not null default 12,
+  increment numeric,
+  overload_on boolean not null default true,
+  goal_1rm numeric,
+  rest_sec int not null default 120,
+  primary key (user_id, exercise_id)
+);
+create table if not exists templates (
+  id serial primary key,
+  user_id int not null references users(id) on delete cascade,
+  name text not null,
+  items jsonb not null default '[]',
+  created_at timestamptz not null default now()
+);
+create table if not exists workouts (
+  id serial primary key,
+  user_id int not null references users(id) on delete cascade,
+  name text not null,
+  day date not null,
+  started_at timestamptz not null default now(),
+  duration_min int,
+  notes text,
+  energy int
+);
+create table if not exists sets (
+  id serial primary key,
+  workout_id int not null references workouts(id) on delete cascade,
+  exercise_id int not null references exercises(id),
+  position int not null,
+  set_index int not null,
+  kind text not null default 'N',
+  kg numeric not null default 0,
+  reps int not null default 0
+);
+create index if not exists sets_workout on sets(workout_id);
+create table if not exists checkins (
+  user_id int not null references users(id) on delete cascade,
+  day date not null,
+  source text not null default 'manual',
+  primary key (user_id, day)
+);
+create table if not exists bodyweight (
+  user_id int not null references users(id) on delete cascade,
+  day date not null,
+  kg numeric not null,
+  primary key (user_id, day)
+);
+create table if not exists cardio (
+  id serial primary key,
+  user_id int not null references users(id) on delete cascade,
+  day date not null,
+  kind text not null,
+  minutes numeric,
+  km numeric,
+  calories int
+);
+create table if not exists challenges (
+  id serial primary key,
+  name text not null,
+  metric text not null,
+  start_day date not null,
+  end_day date not null,
+  target numeric
+);
+-- Lock tables to the server: the app talks to Postgres directly, never through Supabase's public API.
+alter table users enable row level security;
+alter table exercises enable row level security;
+alter table exercise_settings enable row level security;
+alter table templates enable row level security;
+alter table workouts enable row level security;
+alter table sets enable row level security;
+alter table checkins enable row level security;
+alter table bodyweight enable row level security;
+alter table cardio enable row level security;
+alter table challenges enable row level security;
+`;
+
+export const newApiKey = () => randomBytes(18).toString("base64url");
+
+async function ensureSchema(sql: ReturnType<typeof postgres>) {
+  await sql.unsafe(SCHEMA);
+  const [{ n }] = await sql`select count(*)::int as n from users`;
+  if (n > 0) return;
+  await sql.begin(async (tx) => {
+    const [nimish] = await tx`insert into users (name, color, api_key) values ('Nimish', '#3ba7ff', ${newApiKey()}) returning id`;
+    await tx`insert into users (name, color, api_key) values ('Brother', '#ff7a45', ${newApiKey()})`;
+    const ids = new Map<string, number>();
+    for (const e of SEED_EXERCISES) {
+      const [r] = await tx`insert into exercises (name, muscle, equipment) values (${e.name}, ${e.muscle}, ${e.equipment})
+        on conflict (name) do update set muscle = excluded.muscle returning id`;
+      ids.set(e.name, r.id);
+    }
+    for (const t of SEED_TEMPLATES) {
+      const items = t.exercises.map((x) => ({
+        exerciseId: ids.get(x.name)!,
+        note: x.note ?? "",
+        sets: (x.target ?? x.last).map((s) => ({ kind: s.kind, kg: s.kg, reps: s.reps })),
+      }));
+      await tx`insert into templates (user_id, name, items) values (${nimish.id}, ${t.name}, ${tx.json(items)})`;
+      const [w] = await tx`insert into workouts (user_id, name, day, started_at) values (${nimish.id}, ${t.name}, ${t.day}, ${t.day + "T17:00:00+13:00"}) returning id`;
+      let pos = 0;
+      for (const x of t.exercises) {
+        let i = 0;
+        for (const s of x.last) {
+          await tx`insert into sets (workout_id, exercise_id, position, set_index, kind, kg, reps)
+            values (${w.id}, ${ids.get(x.name)!}, ${pos}, ${i++}, ${s.kind}, ${s.kg}, ${s.reps})`;
+        }
+        pos++;
+      }
+      await tx`insert into checkins (user_id, day, source) values (${nimish.id}, ${t.day}, 'workout') on conflict do nothing`;
+    }
+  });
+}
