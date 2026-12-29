@@ -132,10 +132,13 @@ alter table challenges enable row level security;
 export const newApiKey = () => randomBytes(18).toString("base64url");
 
 async function ensureSchema(sql: ReturnType<typeof postgres>) {
-  await sql.unsafe(SCHEMA);
-  const [{ n }] = await sql`select count(*)::int as n from users`;
-  if (n > 0) return;
+  // One transaction with an advisory lock, so two cold starts at once can't both seed.
   await sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(7340021)`;
+    await tx.unsafe(SCHEMA);
+    await removeDuplicateSeed(tx);
+    const [{ n }] = await tx`select count(*)::int as n from users`;
+    if (n > 0) return;
     const [nimish] = await tx`insert into users (name, color, api_key) values ('Nimish', '#3ba7ff', ${newApiKey()}) returning id`;
     await tx`insert into users (name, color, api_key) values ('Brother', '#ff7a45', ${newApiKey()})`;
     const ids = new Map<string, number>();
@@ -164,4 +167,21 @@ async function ensureSchema(sql: ReturnType<typeof postgres>) {
       await tx`insert into checkins (user_id, day, source) values (${nimish.id}, ${t.day}, 'workout') on conflict do nothing`;
     }
   });
+}
+
+/**
+ * Early versions could seed twice when two requests hit a fresh database together,
+ * creating a second "Nimish"/"Brother" pair a moment after the first. Remove the copy
+ * that was never logged into (keep the one with a PIN, else the older one).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function removeDuplicateSeed(tx: any) {
+  await tx`
+    delete from users d using users k
+    where d.name = k.name and d.id <> k.id
+      and d.name in ('Nimish', 'Brother')
+      and abs(extract(epoch from d.created_at - k.created_at)) < 120
+      and d.pin_hash is null
+      and (k.pin_hash is not null or k.id < d.id)
+      and not exists (select 1 from workouts w where w.user_id = d.id and w.started_at > d.created_at + interval '5 minutes')`;
 }
