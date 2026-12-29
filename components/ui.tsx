@@ -1,5 +1,6 @@
 "use client";
-import { ReactNode } from "react";
+import { ReactNode, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useDragControls } from "motion/react";
 import { useStageFocus } from "./motion";
 
@@ -36,7 +37,11 @@ export function Btn({ children, onClick, kind = "primary", className = "", disab
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
   useStageFocus(open);
   const controls = useDragControls();
-  return (
+  // Render on document.body so the sheet isn't caught inside the app layer that scales back.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  if (!mounted) return null;
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div key="sheet" className="fixed inset-0 z-50 flex items-end justify-center" initial={false}>
@@ -64,7 +69,8 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }
 

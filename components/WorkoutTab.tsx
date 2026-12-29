@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { useApp } from "./App";
 import { Card, Dot, H, Sheet, inputCls } from "./ui";
@@ -134,7 +135,7 @@ function TemplateView({ t, onClose, onStart }: { t: Template; onClose: () => voi
   const [picker, setPicker] = useState(false);
   const c = useConfirm(800);
   const ex = (id: number) => state.exercises.find((e) => e.id === id);
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center p-3 pb-[calc(env(safe-area-inset-bottom)+12px)]">
       <motion.div className="absolute inset-0 bg-black/55" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
       <motion.div layoutId={`tpl-${t.id}`} style={{ borderRadius: 24 }} transition={{ type: "spring", stiffness: 420, damping: 38 }}
@@ -179,7 +180,8 @@ function TemplateView({ t, onClose, onStart }: { t: Template; onClose: () => voi
         </Reveal>
       </motion.div>
       <ExercisePicker open={picker} onClose={() => setPicker(false)} onPick={(e) => setItems([...items, { exerciseId: e.id, note: "", sets: [] }])} />
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -268,8 +270,9 @@ function Logger({ active, update }: { active: Active; update: (a: Active | null)
       <div className="mt-2 flex items-center gap-2">
         <input className="min-w-0 flex-1 bg-transparent text-xl font-bold outline-none" value={active.name} onChange={(e) => update({ ...active, name: e.target.value })} />
         <span className="rounded-lg bg-card px-2 py-1 text-sm tabular-nums text-muted">⏱ {active.editId ? "edit" : `${elapsed}m`}</span>
-        {/* (8) destructive action kept small and out of the thumb zone; (B2) it still needs a hold */}
-        <OriginMenu items={[{ label: "Discard", icon: "🗑", onSelect: () => setDiscard(true) }]} />
+        {/* Cancel: instant if nothing's been ticked yet (accidental start), hold to confirm once sets are done */}
+        <button onClick={() => (doneCount === 0 ? update(null) : setDiscard(true))}
+          className="min-h-[44px] rounded-full bg-bad/15 px-4 text-sm font-semibold text-bad active:scale-[.96]">Cancel</button>
       </div>
       <input type="date" className="mt-1 min-h-[40px] rounded-lg bg-card px-2 text-sm text-muted" value={active.day} onChange={(e) => update({ ...active, day: e.target.value })} />
 
@@ -371,9 +374,10 @@ function Logger({ active, update }: { active: Active; update: (a: Active | null)
         <p className="text-sm">{why}</p>
         <p className="mt-3 text-xs text-muted">Turn suggestions off per exercise with ⋯ → Settings, or for everything in Me. Just type over it to use your own numbers.</p>
       </Sheet>
-      <Sheet open={discard} onClose={() => setDiscard(false)} title="Discard this workout?">
-        <p className="mb-4 text-sm text-muted">Nothing from this session will be saved.</p>
-        <HoldButton className="w-full" label="Hold to discard" onConfirm={() => { setDiscard(false); update(null); }} />
+      <Sheet open={discard} onClose={() => setDiscard(false)} title="Cancel this workout?">
+        <p className="mb-4 text-sm text-muted">You&apos;ve ticked {doneCount} set{doneCount === 1 ? "" : "s"}. Nothing from this session will be saved.</p>
+        <HoldButton className="w-full" label="Hold to cancel workout" onConfirm={() => { setDiscard(false); update(null); }} />
+        <button className="mt-2 min-h-[48px] w-full rounded-xl bg-card2 font-semibold" onClick={() => setDiscard(false)}>Keep going</button>
       </Sheet>
       <ExercisePicker open={picker} onClose={() => setPicker(false)} onPick={(e) => update({ ...active, exercises: [...active.exercises, buildExercise(state, me, e, [])] })} />
       <ExerciseSettings ex={settingsEx} open={!!settingsEx} onClose={() => setSettingsEx(null)} />
@@ -432,7 +436,7 @@ function FinishSheet({ open, active, elapsed, onClose, onDone }: { open: boolean
 
   return (
     <Sheet open={open} onClose={onClose} title="Finish workout">
-      <p className="text-sm text-muted">{rows.length} sets · {fmtKg(rows.filter((r) => r.kind !== "W").reduce((a, r) => a + r.kg * r.reps, 0))}{!anyDone && " (no sets ticked, so saving every filled set)"}</p>
+      <p className="text-sm text-muted">{rows.length} set{rows.length === 1 ? "" : "s"} · {fmtKg(rows.filter((r) => r.kind !== "W").reduce((a, r) => a + r.kg * r.reps, 0))}{!anyDone && " (no sets ticked, so saving every filled set)"}</p>
       <textarea className={`${inputCls} mt-3`} rows={2} placeholder="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} />
       <div className="mt-3 text-xs text-muted">How did it feel?</div>
       <TiltSlider label="Energy" min={1} max={10} value={energy} onChange={setEnergy} format={(v) => <span className="flex items-center gap-1">{ENERGY[v - 1]} {v}/10</span>} />

@@ -147,10 +147,10 @@ function Overview({ userId, onPick }: { userId: number; onPick: (id: number) => 
       <Card className="px-1 pb-2">
         <ResponsiveContainer width="100%" height={220}>
           <BarChart data={volData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
-            <CartesianGrid stroke="#343a44" vertical={false} />
+            <CartesianGrid stroke="#38383a" vertical={false} />
             <XAxis dataKey="week" tick={{ fill: "#8b93a1", fontSize: 10 }} tickLine={false} axisLine={false} />
             <YAxis tick={{ fill: "#8b93a1", fontSize: 10 }} tickLine={false} axisLine={false} tickFormatter={(v) => (v >= 1000 ? `${v / 1000}t` : v)} />
-            <Tooltip contentStyle={{ background: "#22262d", border: "none", borderRadius: 12 }} formatter={(v) => fmtKg(Number(v))} cursor={{ fill: "#ffffff10" }} />
+            <Tooltip contentStyle={{ background: "#2c2c2e", border: "none", borderRadius: 12 }} formatter={(v) => fmtKg(Number(v))} cursor={{ fill: "#ffffff10" }} />
             <Legend wrapperStyle={{ fontSize: 11 }} />
             {[...muscles].map((m) => <Bar key={m} dataKey={m} stackId="a" fill={MUSCLE_COLORS[m] ?? "#8b93a1"} />)}
           </BarChart>
@@ -183,10 +183,10 @@ function BodyweightChart({ userId }: { userId: number }) {
           </div>
           <ResponsiveContainer width="100%" height={160}>
             <ComposedChart data={data} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
-              <CartesianGrid stroke="#343a44" vertical={false} />
+              <CartesianGrid stroke="#38383a" vertical={false} />
               <XAxis dataKey="x" type="number" domain={["dataMin", "dataMax"]} tickFormatter={(v) => fmtDay(fromNum(v))} tick={{ fill: "#8b93a1", fontSize: 10 }} tickLine={false} axisLine={false} />
               <YAxis domain={["dataMin - 1", "dataMax + 1"]} tick={{ fill: "#8b93a1", fontSize: 10 }} tickLine={false} axisLine={false} />
-              <Tooltip contentStyle={{ background: "#22262d", border: "none", borderRadius: 12 }} labelFormatter={(v) => fmtDay(fromNum(Number(v)))} />
+              <Tooltip contentStyle={{ background: "#2c2c2e", border: "none", borderRadius: 12 }} labelFormatter={(v) => fmtDay(fromNum(Number(v)))} />
               <Line dataKey="kg" stroke="#fff" strokeWidth={2} dot={{ r: 2 }} isAnimationActive />
               <Line dataKey="trend" stroke="#2f9bff" strokeDasharray="5 4" dot={false} />
             </ComposedChart>
@@ -307,10 +307,10 @@ function ExerciseDetail({ ex, userId, onBack }: { ex: Exercise; userId: number; 
               const s = ss.find((q) => dayNum(q.day) === Number(x));
               if (s) setPicked(s);
             }}>
-              <CartesianGrid stroke="#343a44" vertical={false} />
+              <CartesianGrid stroke="#38383a" vertical={false} />
               <XAxis dataKey="x" type="number" domain={["dataMin", "dataMax"]} tickFormatter={(v) => fmtDay(fromNum(v))} tick={{ fill: "#8b93a1", fontSize: 10 }} tickLine={false} axisLine={false} />
               <YAxis domain={[(min: number) => Math.floor(min * 0.92), (max: number) => Math.ceil(Math.max(max, goal ?? 0) * 1.05)]} tick={{ fill: "#8b93a1", fontSize: 10 }} tickLine={false} axisLine={false} />
-              <Tooltip contentStyle={{ background: "#22262d", border: "none", borderRadius: 12 }} labelFormatter={(v) => fmtDay(fromNum(Number(v)))}
+              <Tooltip contentStyle={{ background: "#2c2c2e", border: "none", borderRadius: 12 }} labelFormatter={(v) => fmtDay(fromNum(Number(v)))}
                 formatter={(v, n) => [`${v} ${unit}`, n === "me" ? user.name : n === "other" ? other?.name : n === "trend" ? "Trend" : n === "proj" ? "Projection" : "PR"]} />
               {plat.map((p, i) => <ReferenceArea key={i} x1={dayNum(p.from < cut ? cut : p.from)} x2={dayNum(p.to)} fill="#f0b429" fillOpacity={0.1} />)}
               {goal && <ReferenceLine y={goal} stroke="#3ddc84" strokeDasharray="4 4" label={{ value: `Goal ${goal}`, fill: "#3ddc84", fontSize: 10, position: "insideTopLeft" }} />}

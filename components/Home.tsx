@@ -148,7 +148,7 @@ function Heatmap({ user, state }: { user: User; state: State }) {
             {c.map((d) => (
               <motion.div key={d} title={fmtDay(d)} className="aspect-square w-full rounded-[3px]"
                 initial={false} animate={d === t && days.has(d) ? { scale: [1, 1.6, 1] } : undefined} transition={{ duration: 0.4 }}
-                style={{ background: d > t ? "transparent" : days.has(d) ? user.color : "#2c3139", outline: d === t ? "1px solid #fff" : undefined }} />
+                style={{ background: d > t ? "transparent" : days.has(d) ? user.color : "#2c2c2e", outline: d === t ? "1px solid #fff" : undefined }} />
             ))}
           </div>
         ))}
