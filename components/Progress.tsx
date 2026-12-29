@@ -8,6 +8,7 @@ import { Card, Dot, H, Stat } from "./ui";
 import { motion } from "motion/react";
 import { GlideSeg, Reveal, SearchExpand, Switch } from "./motion";
 import { ExerciseSettings } from "./ExercisePicker";
+import BodyMap from "./BodyMap";
 import {
   addDays, allPRs, bodyweightOn, dayNum, fmtDay, fmtKg, fmtMonth, fromNum, gymDays, linreg, monthKey, plateaus, r1, Session,
   sessionsFor, settingFor, today, userStats, weekStart, working,
@@ -31,7 +32,7 @@ const savePref = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON
 
 export default function Progress() {
   const { state, viewing, setViewing } = useApp();
-  const [view, setView] = useState<"overview" | "exercises">("overview");
+  const [view, setView] = useState<"overview" | "body" | "exercises">("overview");
   const [exId, setExId] = useState<number | null>(null);
   // Only the tapped exercise carries the shared layoutId, so other rows don't fly around while filtering.
   const [handoff, setHandoff] = useState<number | null>(null);
@@ -50,8 +51,8 @@ export default function Progress() {
           </button>
         ))}
       </div>
-      <div className="mt-3"><GlideSeg value={view} onChange={setView} options={[{ v: "overview", l: "Overview" }, { v: "exercises", l: "Exercises" }]} /></div>
-      {view === "overview" ? <Overview userId={user.id} onPick={onPick} /> : <ExerciseList userId={user.id} onPick={onPick} handoff={handoff} />}
+      <div className="mt-3"><GlideSeg value={view} onChange={setView} options={[{ v: "overview", l: "Overview" }, { v: "body", l: "Body" }, { v: "exercises", l: "Exercises" }]} /></div>
+      {view === "overview" ? <Overview userId={user.id} onPick={onPick} /> : view === "body" ? <BodyMap userId={user.id} /> : <ExerciseList userId={user.id} onPick={onPick} handoff={handoff} />}
     </div>
   );
 }
