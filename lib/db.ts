@@ -116,6 +116,12 @@ create table if not exists challenges (
   end_day date not null,
   target numeric
 );
+create table if not exists reactions (
+  user_id int not null references users(id) on delete cascade,
+  workout_id int not null references workouts(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, workout_id)
+);
 -- Lock tables to the server: the app talks to Postgres directly, never through Supabase's public API.
 alter table users enable row level security;
 alter table exercises enable row level security;
@@ -127,6 +133,7 @@ alter table checkins enable row level security;
 alter table bodyweight enable row level security;
 alter table cardio enable row level security;
 alter table challenges enable row level security;
+alter table reactions enable row level security;
 `;
 
 export const newApiKey = () => randomBytes(18).toString("base64url");

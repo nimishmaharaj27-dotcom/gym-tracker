@@ -4,7 +4,9 @@ import {
   Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { useApp } from "./App";
-import { Card, Dot, H, Seg, Stat } from "./ui";
+import { Card, Dot, H, Stat } from "./ui";
+import { motion } from "motion/react";
+import { GlideSeg, Reveal, SearchExpand, Switch } from "./motion";
 import { ExerciseSettings } from "./ExercisePicker";
 import {
   addDays, allPRs, bodyweightOn, dayNum, fmtDay, fmtKg, fmtMonth, fromNum, gymDays, linreg, monthKey, plateaus, r1, Session,
@@ -12,13 +14,16 @@ import {
 } from "@/lib/stats";
 import type { Exercise, State } from "@/lib/types";
 
-type Range = "1m" | "3m" | "6m" | "1y" | "all";
+type Range = "1m" | "3m" | "1y" | "all";
 type Metric = "e1rm" | "top" | "bestSetVol" | "volume" | "reps";
-const RANGE_DAYS: Record<Range, number> = { "1m": 30, "3m": 91, "6m": 182, "1y": 365, all: 100000 };
+const RANGE_DAYS: Record<Range, number> = { "1m": 30, "3m": 91, "1y": 365, all: 100000 };
+const RANGES: Range[] = ["1m", "3m", "1y", "all"];
 const METRICS: { v: Metric; l: string; unit: string }[] = [
-  { v: "e1rm", l: "Est. 1RM", unit: "kg" }, { v: "top", l: "Top set", unit: "kg" }, { v: "bestSetVol", l: "Best set vol", unit: "kg" },
-  { v: "volume", l: "Session vol", unit: "kg" }, { v: "reps", l: "Total reps", unit: "reps" },
+  { v: "e1rm", l: "Est. 1RM", unit: "kg" }, { v: "top", l: "Top set", unit: "kg" }, { v: "volume", l: "Volume", unit: "kg" },
+  { v: "bestSetVol", l: "Best set vol", unit: "kg" }, { v: "reps", l: "Total reps", unit: "reps" },
 ];
+// (9) Hick's law: three main choices up front, the rest one tap away
+const MAIN_METRICS = METRICS.slice(0, 3);
 const MUSCLE_COLORS: Record<string, string> = { Chest: "#2f9bff", Back: "#3ddc84", Shoulders: "#b18cff", Arms: "#ffc53d", Legs: "#ff7a45", Core: "#46d4d4", Cardio: "#ff5d9e", Other: "#8b93a1" };
 
 const loadPref = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v ? (JSON.parse(v) as T) : d; } catch { return d; } };
@@ -28,21 +33,25 @@ export default function Progress() {
   const { state, viewing, setViewing } = useApp();
   const [view, setView] = useState<"overview" | "exercises">("overview");
   const [exId, setExId] = useState<number | null>(null);
+  // Only the tapped exercise carries the shared layoutId, so other rows don't fly around while filtering.
+  const [handoff, setHandoff] = useState<number | null>(null);
+  const pick = (id: number) => { setHandoff(id); requestAnimationFrame(() => setExId(id)); };
   const user = state.users.find((u) => u.id === viewing) ?? state.users[0];
   const ex = state.exercises.find((e) => e.id === exId) ?? null;
 
   if (ex) return <ExerciseDetail ex={ex} userId={user.id} onBack={() => setExId(null)} />;
+  const onPick = pick;
   return (
     <div>
       <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
         {state.users.map((u) => (
-          <button key={u.id} onClick={() => setViewing(u.id)} className={`flex shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-sm ${u.id === user.id ? "bg-white text-black" : "bg-card"}`}>
+          <button key={u.id} onClick={() => setViewing(u.id)} className={`flex min-h-[44px] shrink-0 items-center gap-2 rounded-full px-4 text-sm ${u.id === user.id ? "bg-white text-black" : "bg-card"}`}>
             <Dot color={u.color} />{u.name}
           </button>
         ))}
       </div>
-      <div className="mt-3"><Seg value={view} onChange={setView} options={[{ v: "overview", l: "Overview" }, { v: "exercises", l: "Exercises" }]} /></div>
-      {view === "overview" ? <Overview userId={user.id} onPick={setExId} /> : <ExerciseList userId={user.id} onPick={setExId} />}
+      <div className="mt-3"><GlideSeg value={view} onChange={setView} options={[{ v: "overview", l: "Overview" }, { v: "exercises", l: "Exercises" }]} /></div>
+      {view === "overview" ? <Overview userId={user.id} onPick={onPick} /> : <ExerciseList userId={user.id} onPick={onPick} handoff={handoff} />}
     </div>
   );
 }
@@ -106,7 +115,7 @@ function Overview({ userId, onPick }: { userId: number; onPick: (id: number) => 
       <Card className="p-0">
         {!improvers.length && <div className="p-4 text-sm text-muted">Need at least two sessions of an exercise to spot improvement.</div>}
         {improvers.map(({ id, tr }) => (
-          <button key={id} onClick={() => onPick(id)} className="flex w-full items-center justify-between border-b border-line/50 px-4 py-3 text-left last:border-0">
+          <button key={id} onClick={() => onPick(id)} className="flex min-h-[52px] w-full items-center justify-between border-b border-line/50 px-4 py-3 text-left last:border-0">
             <span className="text-sm">{exName(id)}</span><span className="font-bold text-[#3ddc84]">+{r1(tr!.pct)}%</span>
           </button>
         ))}
@@ -116,7 +125,7 @@ function Overview({ userId, onPick }: { userId: number; onPick: (id: number) => 
         <H>Plateaued</H>
         <Card className="p-0">
           {stalled.map((id) => (
-            <button key={id} onClick={() => onPick(id)} className="flex w-full items-center justify-between border-b border-line/50 px-4 py-3 text-left last:border-0">
+            <button key={id} onClick={() => onPick(id)} className="flex min-h-[52px] w-full items-center justify-between border-b border-line/50 px-4 py-3 text-left last:border-0">
               <span className="text-sm">{exName(id)}</span><span className="rounded-full bg-warn/20 px-2 py-0.5 text-xs text-warn">Plateau</span>
             </button>
           ))}
@@ -127,7 +136,7 @@ function Overview({ userId, onPick }: { userId: number; onPick: (id: number) => 
       <Card className="p-0">
         {!prs.length && <div className="p-4 text-sm text-muted">No PRs yet this month. Go get one.</div>}
         {prs.slice().reverse().slice(0, 8).map((p, i) => (
-          <button key={i} onClick={() => onPick(p.exerciseId)} className="flex w-full items-center justify-between border-b border-line/50 px-4 py-3 text-left last:border-0">
+          <button key={i} onClick={() => onPick(p.exerciseId)} className="flex min-h-[52px] w-full items-center justify-between border-b border-line/50 px-4 py-3 text-left last:border-0">
             <span className="text-sm">⭐ {exName(p.exerciseId)} <span className="text-muted">({p.type === "1RM" ? "est. 1RM" : p.type === "Weight" ? "heaviest" : "most reps"})</span></span>
             <span className="text-sm font-bold text-gold">{p.value}{p.type === "Reps" ? "" : " kg"}</span>
           </button>
@@ -156,7 +165,7 @@ function Overview({ userId, onPick }: { userId: number; onPick: (id: number) => 
 
 function BodyweightChart({ userId }: { userId: number }) {
   const { state } = useApp();
-  const [range, setRange] = useState<Range>(() => loadPref("gt_bw_range", "3m"));
+  const [range, setRange] = useState<Range>(() => { const r = loadPref<Range>("gt_bw_range", "3m"); return RANGES.includes(r) ? r : "3m"; });
   const all = state.bodyweight.filter((b) => b.user_id === userId);
   const cut = addDays(today(), -RANGE_DAYS[range]);
   const pts = all.filter((b) => b.day >= cut);
@@ -167,7 +176,7 @@ function BodyweightChart({ userId }: { userId: number }) {
       <H>Bodyweight</H>
       <Card>
         {!all.length ? <p className="text-sm text-muted">Log bodyweight in the Me tab to see it here.</p> : <>
-          <Seg small value={range} onChange={(v) => { setRange(v); savePref("gt_bw_range", v); }} options={(["1m", "3m", "6m", "1y", "all"] as Range[]).map((v) => ({ v, l: v.toUpperCase() }))} />
+          <GlideSeg small value={range} onChange={(v) => { setRange(v); savePref("gt_bw_range", v); }} options={RANGES.map((v) => ({ v, l: v === "all" ? "All" : v.toUpperCase() }))} />
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-2xl font-bold">{all[all.length - 1].kg} kg</span>
             {reg && <span className="text-sm text-muted">{reg.slope >= 0 ? "+" : ""}{r1(reg.slope * 30)} kg / month</span>}
@@ -188,8 +197,9 @@ function BodyweightChart({ userId }: { userId: number }) {
   );
 }
 
-function ExerciseList({ userId, onPick }: { userId: number; onPick: (id: number) => void }) {
+function ExerciseList({ userId, onPick, handoff }: { userId: number; onPick: (id: number) => void; handoff: number | null }) {
   const { state } = useApp();
+  const [q, setQ] = useState("");
   const list = useMemo(() => {
     const ids = [...new Set(state.workouts.filter((w) => w.user_id === userId).flatMap((w) => w.sets.map((s) => s.exercise_id)))];
     return ids.map((id) => {
@@ -198,12 +208,16 @@ function ExerciseList({ userId, onPick }: { userId: number; onPick: (id: number)
     }).filter((x) => x.ex && x.last).sort((a, b) => b.last.day.localeCompare(a.last.day));
   }, [state, userId]);
   if (!list.length) return <Card className="mt-3 text-sm text-muted">No exercises logged yet.</Card>;
+  const shown = list.filter((x) => x.ex.name.toLowerCase().includes(q.toLowerCase()));
   return (
-    <Card className="mt-3 p-0">
-      {list.map(({ ex, last, n, tr }) => (
-        <button key={ex.id} onClick={() => onPick(ex.id)} className="flex w-full items-center gap-3 border-b border-line/50 px-4 py-3 text-left last:border-0">
+    <>
+    <div className="mt-3 flex justify-end"><SearchExpand value={q} onChange={setQ} placeholder="Search exercises" /></div>
+    <Card className="mt-2 p-0">
+      {!shown.length && <div className="p-4 text-sm text-muted">No match for &quot;{q}&quot;.</div>}
+      {shown.map(({ ex, last, n, tr }) => (
+        <button key={ex.id} onClick={() => onPick(ex.id)} className="flex min-h-[64px] w-full items-center gap-3 border-b border-line/50 px-4 py-3 text-left last:border-0 active:bg-card2">
           <div className="min-w-0 flex-1">
-            <div className="truncate font-medium">{ex.name}</div>
+            <motion.div layoutId={handoff === ex.id ? `ex-title-${ex.id}` : undefined} className="truncate font-medium">{ex.name}</motion.div>
             <div className="text-xs text-muted">{n} session{n > 1 ? "s" : ""} · last {fmtDay(last.day)}</div>
           </div>
           <div className="text-right">
@@ -213,6 +227,7 @@ function ExerciseList({ userId, onPick }: { userId: number; onPick: (id: number)
         </button>
       ))}
     </Card>
+    </>
   );
 }
 
@@ -220,11 +235,12 @@ function ExerciseDetail({ ex, userId, onBack }: { ex: Exercise; userId: number; 
   const { state } = useApp();
   const [range, setRange] = useState<Range>("3m");
   const [metric, setMetric] = useState<Metric>("e1rm");
+  const [moreMetrics, setMoreMetrics] = useState(false);
   const [compare, setCompare] = useState(false);
   const [relative, setRelative] = useState(false);
   const [picked, setPicked] = useState<Session | null>(null);
   const [settings, setSettings] = useState(false);
-  useEffect(() => { setRange(loadPref("gt_range", "3m")); }, []);
+  useEffect(() => { const r = loadPref<Range>("gt_range", "3m"); setRange(RANGES.includes(r) ? r : "3m"); }, []);
   const user = state.users.find((u) => u.id === userId)!;
   const other = state.users.find((u) => u.id !== userId && sessionsFor(state, u.id, ex.id).length > 0);
   const st = settingFor(state, userId, ex);
@@ -271,16 +287,19 @@ function ExerciseDetail({ ex, userId, onBack }: { ex: Exercise; userId: number; 
   return (
     <div>
       <div className="mt-2 flex items-center justify-between">
-        <button onClick={onBack} className="text-sm text-accent">‹ Back</button>
-        {state.me === userId && <button onClick={() => setSettings(true)} className="text-sm text-accent">⚙︎ Settings & goal</button>}
+        <button onClick={onBack} className="min-h-[44px] pr-4 text-sm text-accent">‹ Back</button>
+        {state.me === userId && <button onClick={() => setSettings(true)} className="min-h-[44px] pl-4 text-sm text-accent">⚙︎ Settings & goal</button>}
       </div>
-      <h2 className="mt-1 text-xl font-bold">{ex.name}</h2>
+      <motion.h2 layoutId={`ex-title-${ex.id}`} className="mt-1 text-xl font-bold">{ex.name}</motion.h2>
       <div className="text-sm text-muted"><Dot color={user.color} /> {user.name} · {allSessions.length} sessions</div>
 
-      <div className="mt-3"><Seg small value={range} onChange={(v) => { setRange(v); savePref("gt_range", v); }} options={(["1m", "3m", "6m", "1y", "all"] as Range[]).map((v) => ({ v, l: v === "all" ? "All" : v.toUpperCase() }))} /></div>
-      <div className="mt-2"><Seg small value={metric} onChange={setMetric} options={METRICS.map((m) => ({ v: m.v, l: m.l }))} /></div>
+      <div className="mt-3"><GlideSeg small value={range} onChange={(v) => { setRange(v); savePref("gt_range", v); }} options={RANGES.map((v) => ({ v, l: v === "all" ? "All" : v.toUpperCase() }))} /></div>
+      <div className="mt-2 flex gap-2">
+        <div className="flex-1"><GlideSeg small value={metric} onChange={setMetric} options={(moreMetrics ? METRICS : MAIN_METRICS.some((m) => m.v === metric) ? MAIN_METRICS : [...MAIN_METRICS, METRICS.find((m) => m.v === metric)!]).map((m) => ({ v: m.v, l: m.l }))} /></div>
+        <button onClick={() => setMoreMetrics(!moreMetrics)} className="min-h-[34px] rounded-xl bg-card2 px-3 text-xs font-semibold text-muted">{moreMetrics ? "Less" : "More"}</button>
+      </div>
 
-      <Card className="mt-3 px-1 pb-2">
+      <Reveal key={`${range}`}><Card className="mt-3 px-1 pb-2">
         {pts.length === 0 ? <p className="p-4 text-sm text-muted">No sessions in this range. Try a longer range.</p> : (
           <ResponsiveContainer width="100%" height={250}>
             <ComposedChart data={data} margin={{ top: 10, right: 12, left: -12, bottom: 0 }} onClick={(e) => {
@@ -307,12 +326,12 @@ function ExerciseDetail({ ex, userId, onBack }: { ex: Exercise; userId: number; 
           <span>— {user.name}</span><span>- - trend</span>{reg && reg.slope > 0 && pts.length >= 3 && <span>··· 8-week projection</span>}
           <span className="text-gold">★ PR</span>{plat.length > 0 && <span className="text-warn">▮ plateau</span>}
         </div>
-      </Card>
+      </Card></Reveal>
 
-      <div className="mt-3 flex gap-2">
-        {other && <button onClick={() => setCompare(!compare)} className={`flex-1 rounded-xl px-3 py-2 text-sm ${compare ? "bg-white text-black" : "bg-card"}`}>Compare with {other.name}</button>}
-        <button onClick={() => setRelative(!relative)} className={`flex-1 rounded-xl px-3 py-2 text-sm ${relative ? "bg-white text-black" : "bg-card"}`}>Relative to bodyweight</button>
-      </div>
+      <Card className="mt-3 grid gap-3 py-3">
+        {other && <label className="flex items-center justify-between text-sm"><span className="flex items-center gap-2">Compare with <Dot color={other.color} /> {other.name}</span><Switch on={compare} onChange={setCompare} label="Compare" /></label>}
+        <label className="flex items-center justify-between text-sm"><span>Relative to bodyweight</span><Switch on={relative} onChange={setRelative} label="Relative to bodyweight" /></label>
+      </Card>
       {relative && !state.bodyweight.some((b) => b.user_id === userId) && <p className="mt-1 text-xs text-warn">Log bodyweight in Me to use this.</p>}
 
       <div className="mt-3 grid grid-cols-2 gap-2">

@@ -179,6 +179,15 @@ export async function POST(req: Request) {
     case "deleteChallenge":
       await sql`delete from challenges where id = ${Number(body.id)}`;
       return ok();
+    case "react": {
+      const wid = Number(body.workout_id);
+      const [w] = await sql`select user_id from workouts where id = ${wid}`;
+      if (!w) return bad("Workout not found", 404);
+      if (w.user_id === me) return bad("You can't like your own workout");
+      if (body.on) await sql`insert into reactions (user_id, workout_id) values (${me}, ${wid}) on conflict do nothing`;
+      else await sql`delete from reactions where user_id = ${me} and workout_id = ${wid}`;
+      return ok();
+    }
     case "importStrong": {
       let parsed;
       try { parsed = parseStrong(String(body.csv ?? "")); } catch (e) { return bad((e as Error).message); }

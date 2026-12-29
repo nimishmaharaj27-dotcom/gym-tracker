@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import { useApp } from "./App";
 import { Btn, Field, Sheet, inputCls } from "./ui";
+import { ConfirmButton, SearchExpand, Switch, TiltSlider, useConfirm } from "./motion";
 import { settingFor } from "@/lib/stats";
 import type { Exercise } from "@/lib/types";
 
@@ -21,13 +22,13 @@ export function ExercisePicker({ open, onClose, onPick }: { open: boolean; onClo
     <Sheet open={open} onClose={onClose} title="Add exercise">
       {!creating ? (
         <>
-          <input className={inputCls} placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <SearchExpand startOpen value={q} onChange={setQ} placeholder="Search exercises" />
           <button onClick={() => { setCreating(true); setNw({ ...nw, name: q }); }} className="mt-2 w-full rounded-xl bg-accent/15 p-3 text-left text-sm font-semibold text-accent">+ Create custom exercise{q && `: "${q}"`}</button>
           {groups.map(([m, list]) => (
             <div key={m} className="mt-3">
               <div className="mb-1 text-xs font-semibold uppercase text-muted">{m}</div>
               {list.map((e) => (
-                <button key={e.id} onClick={() => { onPick(e); onClose(); setQ(""); }} className="block w-full border-b border-line/50 py-2.5 text-left">
+                <button key={e.id} onClick={() => { onPick(e); onClose(); setQ(""); }} className="block min-h-[48px] w-full border-b border-line/50 py-3 text-left active:bg-card">
                   {e.name}
                 </button>
               ))}
@@ -55,13 +56,14 @@ export function ExercisePicker({ open, onClose, onPick }: { open: boolean; onClo
 export function ExerciseSettings({ ex, open, onClose }: { ex: Exercise | null; open: boolean; onClose: () => void }) {
   const { state, act, toast } = useApp();
   if (!ex || !state.me) return null;
-  return <SettingsForm key={ex.id + ":" + open} ex={ex} open={open} onClose={onClose} initial={settingFor(state, state.me, ex)} act={act} toast={toast} overloadGlobal={!!state.users.find((u) => u.id === state.me)?.overload_on} />;
+  return <SettingsForm key={ex.id + ":" + open} ex={ex} open={open} onClose={onClose} initial={settingFor(state, state.me, ex)} act={act} toast={toast} overloadGlobal={!!state.users.find((u) => u.id === state.me)?.overload_on} me={state.me} />;
 }
 
-function SettingsForm({ ex, open, onClose, initial, act, toast, overloadGlobal }: {
+function SettingsForm({ ex, open, onClose, initial, act, toast, overloadGlobal, me }: {
   ex: Exercise; open: boolean; onClose: () => void; initial: ReturnType<typeof settingFor>;
-  act: ReturnType<typeof useApp>["act"]; toast: (m: string) => void; overloadGlobal: boolean;
+  act: ReturnType<typeof useApp>["act"]; toast: (m: string) => void; overloadGlobal: boolean; me: number;
 }) {
+  const c = useConfirm(800);
   const [f, setF] = useState({
     rep_min: String(initial.rep_min), rep_max: String(initial.rep_max), increment: String(initial.increment ?? ""),
     rest_sec: String(initial.rest_sec), goal_1rm: initial.goal_1rm ? String(initial.goal_1rm) : "", overload_on: initial.overload_on,
@@ -69,18 +71,28 @@ function SettingsForm({ ex, open, onClose, initial, act, toast, overloadGlobal }
   return (
     <Sheet open={open} onClose={onClose} title={ex.name}>
       <div className="grid gap-3">
-        <label className="flex items-center justify-between rounded-xl bg-card p-3">
+        <div className="flex items-center justify-between gap-3 rounded-xl bg-card p-3">
           <span><b>Auto progressive overload</b><br /><span className="text-xs text-muted">{overloadGlobal ? "Suggests weight and reps each session" : "Turned off for all exercises in Me > Settings"}</span></span>
-          <input type="checkbox" className="h-6 w-6 accent-[#2f9bff]" checked={f.overload_on} onChange={(e) => setF({ ...f, overload_on: e.target.checked })} />
-        </label>
+          <Switch on={f.overload_on} onChange={(v) => setF({ ...f, overload_on: v })} label="Auto progressive overload" />
+        </div>
         <div className="grid grid-cols-2 gap-2">
           <Field label="Rep range min"><input inputMode="numeric" className={inputCls} value={f.rep_min} onChange={(e) => setF({ ...f, rep_min: e.target.value })} /></Field>
           <Field label="Rep range max"><input inputMode="numeric" className={inputCls} value={f.rep_max} onChange={(e) => setF({ ...f, rep_max: e.target.value })} /></Field>
           <Field label="Weight step (kg)"><input inputMode="decimal" className={inputCls} value={f.increment} onChange={(e) => setF({ ...f, increment: e.target.value })} /></Field>
-          <Field label="Rest timer (sec)"><input inputMode="numeric" className={inputCls} value={f.rest_sec} onChange={(e) => setF({ ...f, rest_sec: e.target.value })} /></Field>
+        </div>
+        <div>
+          <span className="block text-xs text-muted">Rest timer</span>
+          <TiltSlider label="Rest timer" min={30} max={300} step={15} value={+f.rest_sec || 120} onChange={(v) => setF({ ...f, rest_sec: String(v) })}
+            format={(v) => `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`} />
         </div>
         <Field label="Goal est. 1RM (kg, optional)"><input inputMode="decimal" className={inputCls} value={f.goal_1rm} onChange={(e) => setF({ ...f, goal_1rm: e.target.value })} /></Field>
-        <Btn onClick={async () => { try { await act("exSetting", { exercise_id: ex.id, ...f }); toast("Saved"); onClose(); } catch (e) { toast((e as Error).message); } }}>Save</Btn>
+        <ConfirmButton state={c.state} idle="Save" onClick={async () => {
+          const row = { user_id: me, exercise_id: ex.id, rep_min: +f.rep_min || 8, rep_max: +f.rep_max || 12, increment: f.increment === "" ? null : +f.increment, overload_on: f.overload_on, goal_1rm: f.goal_1rm ? +f.goal_1rm : null, rest_sec: +f.rest_sec || 120 };
+          try {
+            await c.run(() => act("exSetting", { exercise_id: ex.id, ...f }, (s) => ({ ...s, settings: [...s.settings.filter((x) => !(x.user_id === me && x.exercise_id === ex.id)), row] })));
+            setTimeout(onClose, 600);
+          } catch (e) { toast((e as Error).message); }
+        }} />
       </div>
     </Sheet>
   );

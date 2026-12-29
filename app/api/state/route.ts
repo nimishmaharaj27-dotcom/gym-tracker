@@ -9,7 +9,7 @@ export async function GET() {
   try {
     const sql = await db();
     const me = await sessionUser();
-    const [users, exercises, settings, templates, workouts, sets, checkins, bodyweight, cardio, challenges] = await Promise.all([
+    const [users, exercises, settings, templates, workouts, sets, checkins, bodyweight, cardio, challenges, reactions] = await Promise.all([
       sql`select id, name, color, overload_on, (pin_hash is not null) as has_pin from users order by id`,
       sql`select id, name, muscle, equipment from exercises order by name`,
       sql`select user_id, exercise_id, rep_min, rep_max, increment::float8 as increment, overload_on, goal_1rm::float8 as goal_1rm, rest_sec from exercise_settings`,
@@ -20,6 +20,7 @@ export async function GET() {
       sql`select user_id, to_char(day, 'YYYY-MM-DD') as day, kg::float8 as kg from bodyweight order by day`,
       sql`select id, user_id, to_char(day, 'YYYY-MM-DD') as day, kind, minutes::float8 as minutes, km::float8 as km, calories from cardio order by day`,
       sql`select id, name, metric, to_char(start_day, 'YYYY-MM-DD') as start_day, to_char(end_day, 'YYYY-MM-DD') as end_day, target::float8 as target from challenges order by start_day desc`,
+      sql`select user_id, workout_id from reactions`,
     ]);
     const byWorkout = new Map<number, unknown[]>();
     for (const s of sets) {
@@ -44,6 +45,7 @@ export async function GET() {
       bodyweight,
       cardio,
       challenges,
+      reactions,
     } as unknown as State;
     return NextResponse.json(state, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {

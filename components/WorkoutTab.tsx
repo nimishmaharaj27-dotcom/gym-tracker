@@ -1,8 +1,12 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { useApp } from "./App";
-import { Btn, Card, Dot, H, Sheet, inputCls } from "./ui";
+import { Card, Dot, H, Sheet, inputCls } from "./ui";
 import { ExercisePicker, ExerciseSettings } from "./ExercisePicker";
+import {
+  ConfirmButton, DrawCheck, HoldButton, Magnetic, OriginMenu, Reveal, Swap, TiltSlider, useConfirm, useStageFocus,
+} from "./motion";
 import { allPRs, fmtDay, fmtKg, sessionsFor, settingFor, suggestSets, today, working, workoutVolume } from "@/lib/stats";
 import type { Exercise, Kind, State, Template, TemplateItem, Workout } from "@/lib/types";
 
@@ -23,13 +27,22 @@ function buildExercise(state: State, userId: number, ex: Exercise, planned: Temp
   return { exerciseId: ex.id, note, sets: sug.map((s) => ({ kind: s.kind, kg: s.kg ? String(s.kg) : "", reps: s.reps ? String(s.reps) : "", done: false, reason: s.reason, changed: s.changed })) };
 }
 
+function groupSets(w: Workout) {
+  const out: { exerciseId: number; sets: Workout["sets"] }[] = [];
+  for (const s of [...w.sets].sort((a, b) => a.position - b.position || a.set_index - b.set_index)) {
+    let g = out.find((x) => x.exerciseId === s.exercise_id);
+    if (!g) { g = { exerciseId: s.exercise_id, sets: [] }; out.push(g); }
+    g.sets.push(s);
+  }
+  return out;
+}
+
 export default function WorkoutTab() {
   const { state, requireLogin, act, toast, viewing, setViewing } = useApp();
   const [active, setActive] = useState<Active | null>(null);
   const [preview, setPreview] = useState<Template | null>(null);
   useEffect(() => { const a = load(); if (a && a.userId === state.me) setActive(a); }, [state.me]);
   const update = (a: Active | null) => { setActive(a); save(a); };
-
   const exById = useMemo(() => new Map(state.exercises.map((e) => [e.id, e])), [state.exercises]);
 
   const start = (name: string, items: TemplateItem[], templateId: number | null, editOf?: Workout) => {
@@ -50,138 +63,162 @@ export default function WorkoutTab() {
   const historyUser = state.users.find((u) => u.id === viewing) ?? state.users[0];
   const history = state.workouts.filter((w) => w.user_id === historyUser?.id).slice().reverse();
   const lastMine = state.workouts.filter((w) => w.user_id === state.me).slice(-1)[0];
+  const repeat = (w: Workout) => start(w.name, groupSets(w).map((g) => ({ exerciseId: g.exerciseId, note: "", sets: [] })), null);
 
   return (
     <div>
+      {/* (9) two clear choices up top; (8) big, close targets */}
       <div className="mt-3 grid grid-cols-2 gap-2">
-        <Btn onClick={() => start("Workout", [], null)}>Start empty</Btn>
-        <Btn kind="soft" disabled={!lastMine} onClick={() => lastMine && start(lastMine.name, groupSets(lastMine).map((g) => ({ exerciseId: g.exerciseId, note: "", sets: [] })), null)}>
-          ↻ Repeat last
-        </Btn>
+        <button className="min-h-[56px] rounded-2xl bg-accent font-semibold active:scale-[.97]" onClick={() => start("Workout", [], null)}>Start empty</button>
+        <button className="min-h-[56px] rounded-2xl bg-accent/15 font-semibold text-accent active:scale-[.97] disabled:opacity-40" disabled={!lastMine} onClick={() => lastMine && repeat(lastMine)}>↻ Repeat last</button>
       </div>
 
-      <H right={state.me && <button className="text-sm font-semibold text-accent" onClick={() => setPreview({ id: 0, user_id: state.me!, name: "New template", items: [] })}>+ Template</button>}>My templates</H>
+      <H right={state.me && <button className="min-h-[44px] px-2 text-sm font-semibold text-accent" onClick={() => setPreview({ id: 0, user_id: state.me!, name: "New template", items: [] })}>+ Template</button>}>My templates</H>
       {!state.me && <Card className="text-sm text-muted">Log in to see your templates.</Card>}
       {state.me && !mine.length && <Card className="text-sm text-muted">No templates yet. Finish a workout and save it as a template, or tap + Template.</Card>}
       <div className="grid grid-cols-2 gap-2">
-        {mine.map((t) => <TemplateCard key={t.id} t={t} state={state} onClick={() => setPreview(t)} />)}
+        {mine.map((t) => <TemplateCard key={t.id} t={t} state={state} hidden={preview?.id === t.id} onClick={() => setPreview(t)} />)}
       </div>
 
       {others.length > 0 && <>
         <H>Others&apos; templates</H>
         <div className="grid grid-cols-2 gap-2">
-          {others.map((t) => <TemplateCard key={t.id} t={t} state={state} owner onClick={() => setPreview(t)} />)}
+          {others.map((t) => <TemplateCard key={t.id} t={t} state={state} owner hidden={preview?.id === t.id} onClick={() => setPreview(t)} />)}
         </div>
       </>}
 
       <H right={
-        <select className="rounded-lg bg-card px-2 py-1 text-sm" value={historyUser?.id} onChange={(e) => setViewing(+e.target.value)}>
+        <select className="min-h-[40px] rounded-lg bg-card px-2 text-sm" value={historyUser?.id} onChange={(e) => setViewing(+e.target.value)}>
           {state.users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </select>
       }>History</H>
       {!history.length && <Card className="text-sm text-muted">No workouts logged yet.</Card>}
-      {history.slice(0, 40).map((w) => <HistoryItem key={w.id} w={w} state={state} onEdit={() => start(w.name, [], null, w)}
-        onDelete={async () => { if (confirm("Delete this workout?")) { await act("deleteWorkout", { id: w.id }); toast("Deleted"); } }} />)}
+      {history.slice(0, 40).map((w) => <HistoryItem key={w.id} w={w} state={state} onEdit={() => start(w.name, [], null, w)} onRepeat={() => repeat(w)}
+        onDelete={() => act("deleteWorkout", { id: w.id }, (s) => ({ ...s, workouts: s.workouts.filter((x) => x.id !== w.id) })).then(() => toast("Workout deleted")).catch((e) => toast(e.message))} />)}
 
-      {preview && <TemplateSheet t={preview} onClose={() => setPreview(null)} onStart={() => start(preview.name, preview.items, preview.id || null)} />}
+      <AnimatePresence>
+        {preview && <TemplateView key={preview.id} t={preview} onClose={() => setPreview(null)} onStart={() => start(preview.name, preview.items, preview.id || null)} />}
+      </AnimatePresence>
     </div>
   );
 }
 
-function groupSets(w: Workout) {
-  const out: { exerciseId: number; sets: Workout["sets"] }[] = [];
-  for (const s of [...w.sets].sort((a, b) => a.position - b.position || a.set_index - b.set_index)) {
-    let g = out.find((x) => x.exerciseId === s.exercise_id);
-    if (!g) { g = { exerciseId: s.exercise_id, sets: [] }; out.push(g); }
-    g.sets.push(s);
-  }
-  return out;
-}
-
-function TemplateCard({ t, state, onClick, owner }: { t: Template; state: State; onClick: () => void; owner?: boolean }) {
+function TemplateCard({ t, state, onClick, owner, hidden }: { t: Template; state: State; onClick: () => void; owner?: boolean; hidden?: boolean }) {
   const names = t.items.map((i) => state.exercises.find((e) => e.id === i.exerciseId)?.name ?? "").filter(Boolean);
   const last = state.workouts.filter((w) => w.user_id === t.user_id && w.name === t.name).slice(-1)[0];
   const u = state.users.find((x) => x.id === t.user_id);
+  // While open, the card *is* the overlay (same layoutId), so leave a placeholder in the grid.
+  if (hidden) return <div className="min-h-[112px]" />;
   return (
-    <button onClick={onClick} className="rounded-2xl border border-line bg-card p-3 text-left active:scale-[.98]">
-      <div className="font-semibold">{t.name}</div>
+    // (2) this card is the same object that grows into the full template view
+    <motion.button layoutId={`tpl-${t.id}`} onClick={onClick} style={{ borderRadius: 16 }}
+      transition={{ type: "spring", stiffness: 420, damping: 38 }}
+      className="min-h-[112px] border border-line bg-card p-3 text-left active:scale-[.98]">
+      <motion.div layoutId={`tpl-title-${t.id}`} className="font-semibold">{t.name}</motion.div>
       <div className="mt-1 line-clamp-2 text-xs text-muted">{names.join(", ") || "Empty"}</div>
       <div className="mt-2 flex items-center gap-1 text-[11px] text-muted">
         {owner && u && <><Dot color={u.color} /> {u.name} · </>}
         {last ? `🕘 ${fmtDay(last.day)}` : "Not done yet"}
       </div>
-    </button>
+    </motion.button>
   );
 }
 
-function TemplateSheet({ t, onClose, onStart }: { t: Template; onClose: () => void; onStart: () => void }) {
+function TemplateView({ t, onClose, onStart }: { t: Template; onClose: () => void; onStart: () => void }) {
   const { state, act, toast } = useApp();
+  useStageFocus(true);
   const own = t.user_id === state.me;
   const [edit, setEdit] = useState(t.id === 0);
   const [name, setName] = useState(t.name);
   const [items, setItems] = useState<TemplateItem[]>(t.items);
   const [picker, setPicker] = useState(false);
+  const c = useConfirm(800);
   const ex = (id: number) => state.exercises.find((e) => e.id === id);
   return (
-    <Sheet open onClose={onClose} title={edit ? "Edit template" : t.name}>
-      {edit && <input className={`${inputCls} mb-3 font-semibold`} value={name} onChange={(e) => setName(e.target.value)} />}
-      <div className="grid gap-2">
-        {items.map((it, i) => (
-          <div key={i} className="flex items-center gap-3 rounded-xl bg-card p-3">
-            <div className="flex-1">
-              <div className="font-semibold">{it.sets.length || 3} × {ex(it.exerciseId)?.name}</div>
-              <div className="text-xs text-muted">{ex(it.exerciseId)?.muscle}{it.note && ` · ${it.note}`}</div>
-            </div>
-            {edit && <>
-              <button className="px-2 text-muted" onClick={() => { const n = [...items]; if (i > 0) [n[i - 1], n[i]] = [n[i], n[i - 1]]; setItems(n); }}>↑</button>
-              <button className="px-2 text-bad" onClick={() => setItems(items.filter((_, j) => j !== i))}>✕</button>
-            </>}
+    <div className="fixed inset-0 z-50 flex items-end justify-center p-3 pb-[calc(env(safe-area-inset-bottom)+12px)]">
+      <motion.div className="absolute inset-0 bg-black/55" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
+      <motion.div layoutId={`tpl-${t.id}`} style={{ borderRadius: 24 }} transition={{ type: "spring", stiffness: 420, damping: 38 }}
+        initial={t.id === 0 ? { opacity: 0, scale: 0.9 } : undefined} animate={{ opacity: 1, scale: 1 }} exit={t.id === 0 ? { opacity: 0, scale: 0.9 } : undefined}
+        className="relative max-h-[86dvh] w-full max-w-lg overflow-y-auto border border-line bg-card p-4">
+        <div className="flex items-center justify-between gap-2">
+          {edit ? <input autoFocus={t.id === 0} className={`${inputCls} font-semibold`} value={name} onChange={(e) => setName(e.target.value)} />
+            : <motion.div layoutId={`tpl-title-${t.id}`} className="text-xl font-bold">{t.name}</motion.div>}
+          <button onClick={onClose} aria-label="Close" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-card2">✕</button>
+        </div>
+        <div className="mt-3 grid gap-2">
+          {items.map((it, i) => (
+            <Reveal key={`${it.exerciseId}-${i}`} delay={0.06 + i * 0.035}>
+              <div className="flex items-center gap-3 rounded-xl bg-card2 p-3">
+                <div className="flex-1">
+                  <div className="font-semibold">{it.sets.length || 3} × {ex(it.exerciseId)?.name}</div>
+                  <div className="text-xs text-muted">{ex(it.exerciseId)?.muscle}{it.note && ` · ${it.note}`}</div>
+                </div>
+                {edit && <>
+                  <button className="grid h-10 w-10 place-items-center text-muted" aria-label="Move up" onClick={() => { const n = [...items]; if (i > 0) [n[i - 1], n[i]] = [n[i], n[i - 1]]; setItems(n); }}>↑</button>
+                  <button className="grid h-10 w-10 place-items-center text-bad" aria-label="Remove" onClick={() => setItems(items.filter((_, j) => j !== i))}>✕</button>
+                </>}
+              </div>
+            </Reveal>
+          ))}
+          {edit && <button className="min-h-[48px] rounded-xl bg-accent/15 font-semibold text-accent" onClick={() => setPicker(true)}>+ Add exercise</button>}
+        </div>
+        <Reveal delay={0.12}>
+          <div className="mt-4 grid gap-2">
+            {!edit && <Magnetic strength={0.15}><button className="min-h-[56px] w-full rounded-2xl bg-accent text-lg font-bold active:scale-[.98]" onClick={onStart}>Start workout</button></Magnetic>}
+            {edit && <ConfirmButton state={c.state} idle="Save template" onClick={async () => {
+              try {
+                const r = await c.run(() => act("saveTemplate", { id: t.id || undefined, name, items },
+                  (s) => ({ ...s, templates: t.id ? s.templates.map((x) => (x.id === t.id ? { ...x, name, items } : x)) : [...s.templates, { id: -Date.now(), user_id: s.me!, name, items }] })));
+                if (r) setTimeout(onClose, 600);
+              } catch (e) { toast((e as Error).message); }
+            }} />}
+            {own && !edit && <button className="min-h-[48px] rounded-xl bg-card2 font-semibold" onClick={() => setEdit(true)}>Edit</button>}
+            {!own && state.me && <button className="min-h-[48px] rounded-xl bg-card2 font-semibold" onClick={async () => { await act("copyTemplate", { id: t.id }); toast("Copied to your templates"); onClose(); }}>Copy to my templates</button>}
+            {own && t.id > 0 && <HoldButton label="Hold to delete template" onConfirm={() => { onClose(); act("deleteTemplate", { id: t.id }, (s) => ({ ...s, templates: s.templates.filter((x) => x.id !== t.id) })).catch((e) => toast(e.message)); }} />}
           </div>
-        ))}
-        {edit && <Btn kind="soft" onClick={() => setPicker(true)}>+ Add exercise</Btn>}
-      </div>
-      <div className="mt-4 grid gap-2">
-        {!edit && <Btn onClick={onStart}>Start workout</Btn>}
-        {edit && <Btn onClick={async () => {
-          try { await act("saveTemplate", { id: t.id || undefined, name, items }); toast("Template saved"); onClose(); } catch (e) { toast((e as Error).message); }
-        }}>Save template</Btn>}
-        {own && !edit && <Btn kind="ghost" onClick={() => setEdit(true)}>Edit</Btn>}
-        {!own && state.me && <Btn kind="ghost" onClick={async () => { await act("copyTemplate", { id: t.id }); toast("Copied to your templates"); onClose(); }}>Copy to my templates</Btn>}
-        {own && t.id > 0 && <Btn kind="danger" onClick={async () => { if (confirm("Delete template?")) { await act("deleteTemplate", { id: t.id }); onClose(); } }}>Delete template</Btn>}
-      </div>
+        </Reveal>
+      </motion.div>
       <ExercisePicker open={picker} onClose={() => setPicker(false)} onPick={(e) => setItems([...items, { exerciseId: e.id, note: "", sets: [] }])} />
-    </Sheet>
+    </div>
   );
 }
 
-function HistoryItem({ w, state, onDelete, onEdit }: { w: Workout; state: State; onDelete: () => void; onEdit: () => void }) {
+function HistoryItem({ w, state, onDelete, onEdit, onRepeat }: { w: Workout; state: State; onDelete: () => void; onEdit: () => void; onRepeat: () => void }) {
   const [open, setOpen] = useState(false);
   const prs = useMemo(() => allPRs(state, w.user_id).filter((p) => p.workoutId === w.id), [state, w]);
   const own = state.me === w.user_id;
   return (
-    <Card className="mb-2">
-      <button className="w-full text-left" onClick={() => setOpen(!open)}>
-        <div className="flex items-center justify-between">
-          <span className="font-semibold">{w.name}</span>
-          <span className="text-xs text-muted">{fmtDay(w.day)}</span>
-        </div>
-        <div className="mt-0.5 text-xs text-muted">
-          {fmtKg(workoutVolume(w))} · {working(w.sets).length} sets{w.duration_min ? ` · ${w.duration_min} min` : ""}{prs.length ? ` · ⭐ ${prs.length} PR${prs.length > 1 ? "s" : ""}` : ""}
-        </div>
-      </button>
+    <motion.div layout="position" className="mb-2 rounded-2xl bg-card">
+      <div className="flex items-center">
+        <button className="min-h-[64px] flex-1 p-4 text-left" onClick={() => setOpen(!open)}>
+          <div className="flex items-center justify-between">
+            <span className="font-semibold">{w.name}</span>
+            <span className="text-xs text-muted">{fmtDay(w.day)}</span>
+          </div>
+          <div className="mt-0.5 text-xs text-muted">
+            {fmtKg(workoutVolume(w))} · {working(w.sets).length} sets{w.duration_min ? ` · ${w.duration_min} min` : ""}{prs.length ? ` · ⭐ ${prs.length} PR${prs.length > 1 ? "s" : ""}` : ""}
+          </div>
+        </button>
+        {own && <div className="pr-3"><OriginMenu items={[
+          { label: "Edit", icon: "✎", onSelect: onEdit },
+          { label: "Repeat", icon: "↻", onSelect: onRepeat },
+          { label: "Delete", icon: "🗑", hold: true, onSelect: onDelete },
+        ]} /></div>}
+      </div>
       {open && (
-        <div className="mt-3 grid gap-2 text-sm">
-          {groupSets(w).map((g) => (
-            <div key={g.exerciseId}>
-              <div className="font-medium">{state.exercises.find((e) => e.id === g.exerciseId)?.name}</div>
-              <div className="text-xs text-muted">{g.sets.map((s) => `${s.kg}×${s.reps}${s.kind !== "N" ? ` (${s.kind})` : ""}`).join(", ")}</div>
-            </div>
-          ))}
-          {w.notes && <div className="text-xs italic text-muted">“{w.notes}”</div>}
-          {own && <div className="mt-1 flex gap-2"><Btn kind="ghost" className="flex-1 py-2 text-sm" onClick={onEdit}>Edit</Btn><Btn kind="danger" className="flex-1 py-2 text-sm" onClick={onDelete}>Delete</Btn></div>}
-        </div>
+        <Reveal>
+          <div className="grid gap-2 px-4 pb-4 text-sm">
+            {groupSets(w).map((g) => (
+              <div key={g.exerciseId}>
+                <div className="font-medium">{state.exercises.find((e) => e.id === g.exerciseId)?.name}</div>
+                <div className="text-xs text-muted">{g.sets.map((s) => `${s.kg}×${s.reps}${s.kind !== "N" ? ` (${s.kind})` : ""}`).join(", ")}</div>
+              </div>
+            ))}
+            {w.notes && <div className="text-xs italic text-muted">“{w.notes}”</div>}
+          </div>
+        </Reveal>
       )}
-    </Card>
+    </motion.div>
   );
 }
 
@@ -191,12 +228,13 @@ const KIND_NEXT: Record<Kind, Kind> = { N: "W", W: "F", F: "D", D: "N" };
 const KIND_STYLE: Record<Kind, string> = { N: "bg-card2", W: "bg-warn/20 text-warn", F: "bg-bad/20 text-bad", D: "bg-accent/20 text-accent" };
 
 function Logger({ active, update }: { active: Active; update: (a: Active | null) => void }) {
-  const { state, act, toast } = useApp();
+  const { state } = useApp();
   const [picker, setPicker] = useState(false);
   const [settingsEx, setSettingsEx] = useState<Exercise | null>(null);
   const [rest, setRest] = useState<{ end: number; total: number } | null>(null);
   const [now, setNow] = useState(Date.now());
   const [finish, setFinish] = useState(false);
+  const [discard, setDiscard] = useState(false);
   const [why, setWhy] = useState<string | null>(null);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const restLeft = rest ? Math.max(0, Math.round((rest.end - now) / 1000)) : 0;
@@ -216,15 +254,24 @@ function Logger({ active, update }: { active: Active; update: (a: Active | null)
     Object.assign(a.exercises[ei].sets[si], patch);
     update(a);
   };
+  const move = (ei: number, d: number) => {
+    const a = structuredClone(active); const j = ei + d;
+    if (j < 0 || j >= a.exercises.length) return;
+    [a.exercises[ei], a.exercises[j]] = [a.exercises[j], a.exercises[ei]];
+    update(a);
+  };
   const elapsed = Math.floor((now - new Date(active.startedAt).getTime()) / 60000);
+  const doneCount = active.exercises.reduce((a, e) => a + e.sets.filter((s) => s.done).length, 0);
 
   return (
-    <div className="pb-20">
+    <div className="pb-40">
       <div className="mt-2 flex items-center gap-2">
         <input className="min-w-0 flex-1 bg-transparent text-xl font-bold outline-none" value={active.name} onChange={(e) => update({ ...active, name: e.target.value })} />
         <span className="rounded-lg bg-card px-2 py-1 text-sm tabular-nums text-muted">⏱ {active.editId ? "edit" : `${elapsed}m`}</span>
+        {/* (8) destructive action kept small and out of the thumb zone; (B2) it still needs a hold */}
+        <OriginMenu items={[{ label: "Discard", icon: "🗑", onSelect: () => setDiscard(true) }]} />
       </div>
-      <input type="date" className="mt-1 rounded-lg bg-card px-2 py-1 text-sm text-muted" value={active.day} onChange={(e) => update({ ...active, day: e.target.value })} />
+      <input type="date" className="mt-1 min-h-[40px] rounded-lg bg-card px-2 text-sm text-muted" value={active.day} onChange={(e) => update({ ...active, day: e.target.value })} />
 
       {active.exercises.map((le, ei) => {
         const e = ex(le.exerciseId);
@@ -234,19 +281,18 @@ function Logger({ active, update }: { active: Active; update: (a: Active | null)
         const prevWork = prev ? working(prev.sets) : [];
         const st = settingFor(state, me, e);
         return (
-          <div key={ei} className="mt-5">
-            <div className="flex items-center justify-between">
-              <button className="text-left text-[17px] font-semibold text-accent" onClick={() => setSettingsEx(e)}>{e.name}</button>
-              <div className="flex gap-1">
-                <button className="rounded-lg bg-card2 px-2.5 py-1 text-sm" onClick={() => setSettingsEx(e)}>⚙︎</button>
-                <button className="rounded-lg bg-card2 px-2.5 py-1 text-sm" onClick={() => {
-                  if (!confirm(`Remove ${e.name}?`)) return;
-                  update({ ...active, exercises: active.exercises.filter((_, j) => j !== ei) });
-                }}>✕</button>
-              </div>
+          <div key={`${le.exerciseId}-${ei}`} className="mt-6">
+            <div className="flex items-center justify-between gap-2">
+              <button className="min-h-[44px] text-left text-[17px] font-semibold text-accent" onClick={() => setSettingsEx(e)}>{e.name}</button>
+              <OriginMenu items={[
+                { label: "Settings & rep range", icon: "⚙︎", onSelect: () => setSettingsEx(e) },
+                { label: "Move up", icon: "↑", onSelect: () => move(ei, -1) },
+                { label: "Move down", icon: "↓", onSelect: () => move(ei, 1) },
+                { label: "Remove", icon: "✕", hold: true, onSelect: () => update({ ...active, exercises: active.exercises.filter((_, j) => j !== ei) }) },
+              ]} />
             </div>
             {le.note && <div className="mt-1 rounded-lg bg-warn/15 px-3 py-1.5 text-sm text-warn">{le.note}</div>}
-            <div className="mt-2 grid grid-cols-[2.2rem_1fr_4.2rem_3.6rem_2.6rem] items-center gap-1.5 text-xs font-semibold text-muted">
+            <div className="mt-2 grid grid-cols-[2.6rem_1fr_4.4rem_3.8rem_3rem] items-center gap-1.5 text-xs font-semibold text-muted">
               <span className="text-center">Set</span><span>Previous</span><span className="text-center">kg</span><span className="text-center">Reps</span><span />
             </div>
             {le.sets.map((s, si) => {
@@ -254,32 +300,40 @@ function Logger({ active, update }: { active: Active; update: (a: Active | null)
               const p = s.kind === "W" ? prevWarm[before.filter((x) => x.kind === "W").length] : prevWork[before.filter((x) => x.kind !== "W").length];
               const label = s.kind === "N" ? String(before.filter((x) => x.kind !== "W").length + 1) : s.kind;
               return (
-                <div key={si} className={`mt-1.5 grid grid-cols-[2.2rem_1fr_4.2rem_3.6rem_2.6rem] items-center gap-1.5 rounded-lg ${s.done ? "bg-[#1f3a2b]" : ""}`}>
-                  <button onClick={() => set(ei, si, { kind: KIND_NEXT[s.kind] })} className={`h-9 rounded-lg text-sm font-bold ${KIND_STYLE[s.kind]}`}>{label}</button>
+                <div key={si} className={`mt-1.5 grid grid-cols-[2.6rem_1fr_4.4rem_3.8rem_3rem] items-center gap-1.5 rounded-xl transition-colors duration-150 ${s.done ? "bg-[#1f3a2b]" : ""}`}>
+                  <button onClick={() => set(ei, si, { kind: KIND_NEXT[s.kind] })} aria-label="Change set type" className={`h-11 rounded-lg text-sm font-bold transition-colors ${KIND_STYLE[s.kind]}`}>
+                    <Swap k={label}>{label}</Swap>
+                  </button>
                   <span className="truncate text-sm text-muted">{p ? `${p.kg} × ${p.reps}${p.kind === "F" ? " (F)" : ""}` : "—"}</span>
                   <div className="relative">
-                    <input inputMode="decimal" className="h-9 w-full rounded-lg bg-card2 text-center font-semibold outline-none focus:ring-2 focus:ring-accent" value={s.kg}
+                    <input inputMode="decimal" className="h-11 w-full rounded-lg bg-card2 text-center font-semibold outline-none focus:ring-2 focus:ring-accent" value={s.kg}
                       onChange={(x) => set(ei, si, { kg: x.target.value.replace(",", "."), changed: false })} />
-                    {s.changed && !s.done && <button onClick={() => setWhy(s.reason ?? "")} className="absolute -right-1 -top-1.5 rounded-full bg-accent px-1 text-[10px] font-bold">↑</button>}
+                    {s.changed && !s.done && <button onClick={() => setWhy(s.reason ?? "")} aria-label="Why this suggestion"
+                      className="absolute -right-2 -top-2.5 grid h-6 w-6 place-items-center rounded-full bg-accent text-[11px] font-bold shadow">↑</button>}
                   </div>
-                  <input inputMode="numeric" className="h-9 w-full rounded-lg bg-card2 text-center font-semibold outline-none focus:ring-2 focus:ring-accent" value={s.reps}
+                  <input inputMode="numeric" className="h-11 w-full rounded-lg bg-card2 text-center font-semibold outline-none focus:ring-2 focus:ring-accent" value={s.reps}
                     onChange={(x) => set(ei, si, { reps: x.target.value.replace(/\D/g, "") })} />
-                  <button onClick={() => {
-                    const done = !s.done;
-                    set(ei, si, { done });
-                    if (done) { beeped.current = false; setRest({ end: Date.now() + st.rest_sec * 1000, total: st.rest_sec }); }
-                  }} className={`h-9 rounded-lg text-lg ${s.done ? "bg-[#2fb36b] text-white" : "bg-card2 text-muted"}`}>✓</button>
+                  {/* (7) set ticks happen dozens of times a workout: a quick, small confirmation only */}
+                  <motion.button aria-label={s.done ? "Mark not done" : "Mark done"}
+                    animate={s.done ? { scale: [1, 1.12, 1] } : { scale: 1 }} transition={{ duration: 0.18 }}
+                    onClick={() => {
+                      const done = !s.done;
+                      set(ei, si, { done });
+                      if (done) { beeped.current = false; setRest({ end: Date.now() + st.rest_sec * 1000, total: st.rest_sec }); }
+                    }} className={`grid h-11 place-items-center rounded-lg transition-colors duration-100 ${s.done ? "bg-[#2fb36b] text-white" : "bg-card2 text-muted"}`}>
+                    {s.done ? <DrawCheck size={20} duration={0.16} /> : <span className="text-lg">✓</span>}
+                  </motion.button>
                 </div>
               );
             })}
             <div className="mt-2 flex gap-2">
-              <button className="flex-1 rounded-lg bg-card py-2 text-sm font-semibold" onClick={() => {
+              <button className="min-h-[44px] flex-1 rounded-lg bg-card text-sm font-semibold" onClick={() => {
                 const a = structuredClone(active);
                 const last = a.exercises[ei].sets.slice(-1)[0];
                 a.exercises[ei].sets.push({ kind: "N", kg: last?.kg ?? "", reps: last?.reps ?? "", done: false });
                 update(a);
               }}>+ Add set ({Math.floor(st.rest_sec / 60)}:{String(st.rest_sec % 60).padStart(2, "0")})</button>
-              {le.sets.length > 0 && <button className="rounded-lg bg-card px-3 py-2 text-sm" onClick={() => {
+              {le.sets.length > 0 && <button className="min-h-[44px] rounded-lg bg-card px-4 text-sm" onClick={() => {
                 const a = structuredClone(active); a.exercises[ei].sets.pop(); update(a);
               }}>− Set</button>}
             </div>
@@ -287,89 +341,106 @@ function Logger({ active, update }: { active: Active; update: (a: Active | null)
         );
       })}
 
-      <Btn kind="soft" className="mt-6 w-full" onClick={() => setPicker(true)}>Add exercise</Btn>
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <Btn kind="danger" onClick={() => { if (confirm("Discard this workout?")) update(null); }}>Discard</Btn>
-        <Btn onClick={() => setFinish(true)}>Finish</Btn>
-      </div>
+      <button className="mt-6 min-h-[52px] w-full rounded-2xl bg-accent/15 font-semibold text-accent" onClick={() => setPicker(true)}>+ Add exercise</button>
 
-      {rest && (
-        <div className="fixed inset-x-0 bottom-[68px] z-40 mx-auto max-w-lg px-4">
-          <div className="flex items-center gap-2 rounded-2xl bg-accent p-2 shadow-xl">
-            <button className="rounded-lg bg-white/20 px-3 py-2 text-sm font-bold" onClick={() => setRest({ ...rest, end: rest.end - 15000 })}>−15</button>
-            <div className="flex-1 text-center">
-              <div className="text-xs opacity-80">{restLeft === 0 ? "Rest over, go!" : "Rest"}</div>
-              <div className="text-2xl font-extrabold tabular-nums">{Math.floor(restLeft / 60)}:{String(restLeft % 60).padStart(2, "0")}</div>
-            </div>
-            <button className="rounded-lg bg-white/20 px-3 py-2 text-sm font-bold" onClick={() => setRest({ ...rest, end: rest.end + 15000 })}>+15</button>
-            <button className="rounded-lg bg-white/20 px-3 py-2 text-sm font-bold" onClick={() => setRest(null)}>Skip</button>
-          </div>
-        </div>
-      )}
+      {/* (8) Finish lives in the thumb zone, always reachable */}
+      <div className="fixed inset-x-0 bottom-[64px] z-30 mx-auto max-w-lg px-4 pb-safe">
+        <AnimatePresence>
+          {rest && (
+            <motion.div key="rest" initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 20, opacity: 0 }} transition={{ duration: 0.16 }}
+              className="mb-2 flex items-center gap-2 rounded-2xl bg-card2 p-2 shadow-xl">
+              <button className="min-h-[44px] rounded-xl bg-white/10 px-3 text-sm font-bold" onClick={() => setRest({ ...rest, end: rest.end - 15000 })}>−15</button>
+              <div className="relative flex-1 overflow-hidden rounded-xl text-center">
+                <motion.div className="absolute inset-y-0 left-0 bg-accent/30" animate={{ width: `${(restLeft / rest.total) * 100}%` }} transition={{ ease: "linear", duration: 1 }} />
+                <div className="relative text-xs text-muted">{restLeft === 0 ? "Rest over, go!" : "Rest"}</div>
+                <div className="relative text-2xl font-extrabold tabular-nums">{Math.floor(restLeft / 60)}:{String(restLeft % 60).padStart(2, "0")}</div>
+              </div>
+              <button className="min-h-[44px] rounded-xl bg-white/10 px-3 text-sm font-bold" onClick={() => setRest({ ...rest, end: rest.end + 15000 })}>+15</button>
+              <button className="min-h-[44px] rounded-xl bg-white/10 px-3 text-sm font-bold" onClick={() => setRest(null)}>Skip</button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <Magnetic strength={0.1}>
+          <button onClick={() => setFinish(true)} className="flex min-h-[56px] w-full items-center justify-between rounded-2xl bg-accent px-5 text-lg font-bold shadow-xl active:scale-[.98]">
+            <span>Finish workout</span><span className="text-sm font-semibold opacity-80"><Swap k={doneCount}>{doneCount}</Swap> sets done</span>
+          </button>
+        </Magnetic>
+      </div>
 
       <Sheet open={why !== null} onClose={() => setWhy(null)} title="Why this suggestion?">
         <p className="text-sm">{why}</p>
-        <p className="mt-3 text-xs text-muted">Turn suggestions off per exercise with ⚙︎, or for everything in Me &gt; Settings. Just type over it to use your own numbers.</p>
+        <p className="mt-3 text-xs text-muted">Turn suggestions off per exercise with ⋯ → Settings, or for everything in Me. Just type over it to use your own numbers.</p>
+      </Sheet>
+      <Sheet open={discard} onClose={() => setDiscard(false)} title="Discard this workout?">
+        <p className="mb-4 text-sm text-muted">Nothing from this session will be saved.</p>
+        <HoldButton className="w-full" label="Hold to discard" onConfirm={() => { setDiscard(false); update(null); }} />
       </Sheet>
       <ExercisePicker open={picker} onClose={() => setPicker(false)} onPick={(e) => update({ ...active, exercises: [...active.exercises, buildExercise(state, me, e, [])] })} />
       <ExerciseSettings ex={settingsEx} open={!!settingsEx} onClose={() => setSettingsEx(null)} />
-      {finish && <FinishSheet active={active} elapsed={elapsed} onClose={() => setFinish(false)} onDone={() => update(null)} act={act} toast={toast} />}
+      <FinishSheet open={finish} active={active} elapsed={elapsed} onClose={() => setFinish(false)} onDone={() => update(null)} />
     </div>
   );
 }
 
-function FinishSheet({ active, elapsed, onClose, onDone, act, toast }: {
-  active: Active; elapsed: number; onClose: () => void; onDone: () => void; act: ReturnType<typeof useApp>["act"]; toast: (m: string) => void;
-}) {
-  const { state } = useApp();
+const ENERGY = ["😫", "😩", "😕", "😐", "🙂", "😊", "💪", "🔥", "🚀", "🦍"];
+
+function FinishSheet({ open, active, elapsed, onClose, onDone }: { open: boolean; active: Active; elapsed: number; onClose: () => void; onDone: () => void }) {
+  const { state, act, toast } = useApp();
   const [notes, setNotes] = useState("");
-  const [energy, setEnergy] = useState(0);
+  const [energy, setEnergy] = useState(6);
   const [saveTpl, setSaveTpl] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [prs, setPrs] = useState<string[] | null>(null);
+  const c = useConfirm(5000);
   const anyDone = active.exercises.some((e) => e.sets.some((s) => s.done));
   const rows = active.exercises.flatMap((e, pos) =>
     e.sets.filter((s) => (anyDone ? s.done : true) && s.reps !== "" && +s.reps > 0).map((s, i) => ({ exercise_id: e.exerciseId, position: pos, set_index: i, kind: s.kind, kg: +s.kg || 0, reps: +s.reps })));
 
   const submit = async () => {
-    setBusy(true);
+    // (10) Work out the result locally so "Saved" and any PRs show instantly, before the server replies.
+    const tempId = active.editId ?? -Date.now();
+    const w: Workout = {
+      id: tempId, user_id: active.userId, name: active.name, day: active.day, started_at: active.startedAt,
+      duration_min: active.editId ? null : elapsed, notes: notes || null, energy, sets: rows,
+    };
+    const apply = (s: State): State => ({ ...s, workouts: active.editId ? s.workouts.map((x) => (x.id === active.editId ? { ...x, ...w } : x)) : [...s.workouts, w], checkins: [...s.checkins, { user_id: active.userId, day: active.day, source: "workout" }] });
+    const before = new Set(allPRs(state, active.userId).map((p) => `${p.exerciseId}|${p.type}|${p.day}`));
+    const newPrs = allPRs(apply(state), active.userId).filter((p) => p.workoutId === tempId && p.type === "1RM" && !before.has(`${p.exerciseId}|${p.type}|${p.day}`));
+    const started = Date.now();
     try {
-      const before = new Set(allPRs(state, active.userId).map((p) => `${p.exerciseId}|${p.type}|${p.day}`));
-      const r = await act("saveWorkout", {
-        id: active.editId ?? undefined, name: active.name, day: active.day, started_at: active.startedAt,
-        duration_min: active.editId ? undefined : elapsed, notes, energy: energy || null, sets: rows,
+      await c.run(async () => {
+        await act("saveWorkout", { id: active.editId ?? undefined, name: active.name, day: active.day, started_at: active.startedAt, duration_min: active.editId ? undefined : elapsed, notes, energy, sets: rows }, apply);
+        if (saveTpl) {
+          const items = active.exercises.map((e) => ({ exerciseId: e.exerciseId, note: e.note, sets: e.sets.filter((s) => s.reps).map((s) => ({ kind: s.kind, kg: +s.kg || 0, reps: +s.reps })) }));
+          await act("saveTemplate", { id: active.templateId ?? undefined, name: active.name, items });
+        }
       });
-      if (saveTpl) {
-        const items = active.exercises.map((e) => ({ exerciseId: e.exerciseId, note: e.note, sets: e.sets.filter((s) => s.reps).map((s) => ({ kind: s.kind, kg: +s.kg || 0, reps: +s.reps })) }));
-        await act("saveTemplate", { id: active.templateId ?? undefined, name: active.name, items });
-      }
-      // PRs are computed after refresh, so fetch fresh state
-      const fresh = await (await fetch("/api/state", { cache: "no-store" })).json() as State;
-      const newPrs = allPRs(fresh, active.userId).filter((p) => p.workoutId === r.id && !before.has(`${p.exerciseId}|${p.type}|${p.day}`) && p.type === "1RM");
-      if (newPrs.length) setPrs(newPrs.map((p) => `${fresh.exercises.find((e) => e.id === p.exerciseId)?.name}: ${p.value} kg est. 1RM`));
-      else { toast("Workout saved 💪"); onDone(); }
-    } catch (e) { toast((e as Error).message); setBusy(false); }
+      const wait = Math.max(0, 750 - (Date.now() - started));
+      setTimeout(() => {
+        if (newPrs.length) setPrs(newPrs.map((p) => `${state.exercises.find((e) => e.id === p.exerciseId)?.name}: ${p.value} kg est. 1RM`));
+        else { toast("Workout saved 💪"); onDone(); }
+      }, wait);
+    } catch (e) { toast((e as Error).message); }
   };
 
   if (prs) return (
     <Sheet open onClose={onDone} title="New PRs!">
-      <div className="pop text-center text-6xl">🏆</div>
-      <div className="mt-4 grid gap-2">{prs.map((p) => <div key={p} className="rounded-xl bg-gold/15 p-3 text-center font-semibold text-gold">⭐ {p}</div>)}</div>
-      <Btn className="mt-4 w-full" onClick={onDone}>Nice</Btn>
+      <motion.div initial={{ scale: 0.4, rotate: -12, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} transition={{ type: "spring", stiffness: 300, damping: 14 }} className="text-center text-6xl">🏆</motion.div>
+      <div className="mt-4 grid gap-2">{prs.map((p, i) => <Reveal key={p} delay={0.15 + i * 0.12} from="left"><div className="rounded-xl bg-gold/15 p-3 text-center font-semibold text-gold">⭐ {p}</div></Reveal>)}</div>
+      <button className="mt-4 min-h-[52px] w-full rounded-2xl bg-accent font-semibold" onClick={onDone}>Nice</button>
     </Sheet>
   );
 
   return (
-    <Sheet open onClose={onClose} title="Finish workout">
+    <Sheet open={open} onClose={onClose} title="Finish workout">
       <p className="text-sm text-muted">{rows.length} sets · {fmtKg(rows.filter((r) => r.kind !== "W").reduce((a, r) => a + r.kg * r.reps, 0))}{!anyDone && " (no sets ticked, so saving every filled set)"}</p>
       <textarea className={`${inputCls} mt-3`} rows={2} placeholder="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} />
-      <div className="mt-3 text-xs text-muted">Energy</div>
-      <div className="mt-1 flex gap-2">{[1, 2, 3, 4, 5].map((n) => <button key={n} onClick={() => setEnergy(n)} className={`flex-1 rounded-lg py-2 text-xl ${energy === n ? "bg-accent" : "bg-card2"}`}>{["😫", "😕", "😐", "🙂", "🔥"][n - 1]}</button>)}</div>
-      <label className="mt-3 flex items-center gap-3 rounded-xl bg-card p-3 text-sm">
+      <div className="mt-3 text-xs text-muted">How did it feel?</div>
+      <TiltSlider label="Energy" min={1} max={10} value={energy} onChange={setEnergy} format={(v) => <span className="flex items-center gap-1">{ENERGY[v - 1]} {v}/10</span>} />
+      <label className="mt-3 flex min-h-[52px] items-center gap-3 rounded-xl bg-card p-3 text-sm">
         <input type="checkbox" className="h-5 w-5 accent-[#2f9bff]" checked={saveTpl} onChange={(e) => setSaveTpl(e.target.checked)} />
         {active.templateId ? "Update the template with today's numbers" : "Save as a new template"}
       </label>
-      <Btn className="mt-4 w-full" disabled={!rows.length || busy} onClick={submit}>{busy ? "Saving…" : "Save workout"}</Btn>
+      <ConfirmButton className="mt-4 w-full text-lg" state={c.state} disabled={!rows.length} idle="Save workout" done="Saved" onClick={submit} />
     </Sheet>
   );
 }

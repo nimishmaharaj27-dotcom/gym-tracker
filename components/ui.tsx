@@ -1,5 +1,7 @@
 "use client";
-import { ReactNode, useEffect } from "react";
+import { ReactNode } from "react";
+import { AnimatePresence, motion, useDragControls } from "motion/react";
+import { useStageFocus } from "./motion";
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <div className={`rounded-2xl bg-card p-4 ${className}`}>{children}</div>;
@@ -25,30 +27,44 @@ export function Btn({ children, onClick, kind = "primary", className = "", disab
   }[kind];
   return (
     <button type={type} disabled={disabled} onClick={onClick}
-      className={`rounded-xl px-4 py-3 font-semibold active:scale-[.98] transition disabled:opacity-40 ${k} ${className}`}>
+      className={`min-h-[48px] rounded-xl px-4 py-3 font-semibold active:scale-[.97] transition-transform duration-75 disabled:opacity-40 ${k} ${className}`}>
       {children}
     </button>
   );
 }
 
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
-  useEffect(() => {
-    if (!open) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = prev; };
-  }, [open]);
-  if (!open) return null;
+  useStageFocus(open);
+  const controls = useDragControls();
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60" onClick={onClose}>
-      <div className="fadeup max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-bg p-4 pb-safe" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-lg font-bold">{title}</h3>
-          <button onClick={onClose} className="rounded-lg bg-card2 px-3 py-1.5 text-sm">Close</button>
-        </div>
-        {children}
-      </div>
-    </div>
+    <AnimatePresence>
+      {open && (
+        <motion.div key="sheet" className="fixed inset-0 z-50 flex items-end justify-center" initial={false}>
+          {/* (6) the backdrop dims; the app itself scales back via body[data-stage] */}
+          <motion.div className="absolute inset-0 bg-black/55" onClick={onClose}
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} />
+          <motion.div
+            role="dialog" aria-label={title}
+            className="relative max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-[28px] bg-bg pb-safe shadow-2xl"
+            initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }}
+            transition={{ type: "spring", stiffness: 420, damping: 40 }}
+            // (4) drag down to dismiss; dragging up past the top rubber-bands and springs back
+            drag="y" dragListener={false} dragControls={controls}
+            dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0.12, bottom: 0.8 }}
+            onDragEnd={(_, i) => { if (i.offset.y > 110 || i.velocity.y > 600) onClose(); }}
+          >
+            <div className="sticky top-0 z-10 cursor-grab touch-none bg-bg px-4 pb-2 pt-2.5" onPointerDown={(e) => controls.start(e)}>
+              <div className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-line" />
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-bold">{title}</h3>
+                <button onClick={onClose} aria-label="Close" className="grid h-10 w-10 place-items-center rounded-full bg-card2 text-lg">✕</button>
+              </div>
+            </div>
+            <div className="px-4 pb-4">{children}</div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 

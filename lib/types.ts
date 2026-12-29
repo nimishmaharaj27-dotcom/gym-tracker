@@ -17,6 +17,8 @@ export type Bodyweight = { user_id: number; day: string; kg: number };
 export type Cardio = { id: number; user_id: number; day: string; kind: string; minutes: number | null; km: number | null; calories: number | null };
 export type Challenge = { id: number; name: string; metric: "gym_days" | "volume" | "prs" | "cardio_km"; start_day: string; end_day: string; target: number | null };
 
+export type Reaction = { user_id: number; workout_id: number };
+
 export type State = {
   me: number | null;
   apiKey: string | null;
@@ -29,4 +31,5 @@ export type State = {
   bodyweight: Bodyweight[];
   cardio: Cardio[];
   challenges: Challenge[];
+  reactions: Reaction[];
 };

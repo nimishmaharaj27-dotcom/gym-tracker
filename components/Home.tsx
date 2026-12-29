@@ -1,25 +1,28 @@
 "use client";
 import { useMemo, useState } from "react";
 import { useApp } from "./App";
-import { Btn, Card, Dot, Field, H, Seg, Sheet, inputCls } from "./ui";
+import { Btn, Card, Dot, Field, H, Sheet, inputCls } from "./ui";
+import { motion } from "motion/react";
+import { ConfirmButton, DrawCheck, GlideSeg, LiquidHeart, Magnetic, OriginMenu, Reveal, Swap, useConfirm } from "./motion";
 import {
   addDays, allPRs, dayNum, fmtDay, fmtKg, fromNum, gymDays, monthKey, streaks, today, userStats, weekStart, weeklyWins, workoutVolume,
 } from "@/lib/stats";
 import type { State, User } from "@/lib/types";
 
-type Period = "week" | "month" | "year" | "all";
+type Period = "week" | "month" | "all";
 
 function range(p: Period): [string, string] {
   const t = today();
   if (p === "week") return [weekStart(t), addDays(weekStart(t), 6)];
   if (p === "month") return [t.slice(0, 8) + "01", t];
-  if (p === "year") return [t.slice(0, 5) + "01-01", t];
   return ["1900-01-01", t];
 }
 
 export default function Home() {
   const { state, act, toast, requireLogin } = useApp();
   const [period, setPeriod] = useState<Period>("week");
+  const [more, setMore] = useState(false);
+  const [justChecked, setJustChecked] = useState(false);
   const [from, to] = range(period);
   const users = state.users;
   const wins = useMemo(() => weeklyWins(state), [state]);
@@ -45,30 +48,47 @@ export default function Home() {
 
   return (
     <div>
-      {me && (
-        <button
-          onClick={async () => {
-            if (checkedToday) return toast("Already counted today 💪");
-            await act("checkin"); toast("Checked in. Gym day counted!");
-          }}
-          className={`mt-3 w-full rounded-2xl p-4 text-left transition active:scale-[.99] ${checkedToday ? "bg-card" : "bg-accent"}`}>
-          <div className="text-lg font-bold">{checkedToday ? "✅ Gym day counted" : "📍 I'm at the gym"}</div>
-          <div className="text-sm opacity-80">{checkedToday ? "Logging a workout also counts automatically" : "One tap to count today"}</div>
-        </button>
+      {me ? (
+        <motion.div layoutId="hero" className="mt-3 rounded-2xl">
+          <Magnetic strength={0.12}>
+            <motion.button
+              onClick={async () => {
+                if (checkedToday) return toast("Already counted today 💪");
+                setJustChecked(true);
+                try {
+                  await act("checkin", {}, (s) => ({ ...s, checkins: [...s.checkins, { user_id: me.id, day: today(), source: "manual" }] }));
+                } catch (e) { setJustChecked(false); toast((e as Error).message); }
+              }}
+              animate={justChecked ? { scale: [1, 1.04, 1] } : { scale: 1 }}
+              transition={{ duration: 0.36 }}
+              className={`flex min-h-[76px] w-full items-center gap-3 rounded-2xl p-4 text-left transition-colors duration-300 ${checkedToday ? "bg-card" : "bg-accent"}`}>
+              <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-full ${checkedToday ? "bg-[#2fb36b] text-white" : "bg-white/20"}`}>
+                <Swap k={!!checkedToday}>{checkedToday ? <DrawCheck size={22} stroke={3.2} /> : <span className="text-xl">📍</span>}</Swap>
+              </span>
+              <span>
+                <Swap k={!!checkedToday} className="!place-items-start"><span className="block text-lg font-bold">{checkedToday ? "Gym day counted" : "I'm at the gym"}</span></Swap>
+                <span className="block text-sm opacity-80">{checkedToday ? "Logging a workout also counts automatically" : "One tap to count today"}</span>
+              </span>
+            </motion.button>
+          </Magnetic>
+        </motion.div>
+      ) : (
+        <motion.div layoutId="hero" className="mt-3 rounded-2xl bg-card p-4 text-sm text-muted">Viewing as a guest. Log in to check in and log workouts.</motion.div>
       )}
 
-      <div className="mt-4"><Seg value={period} onChange={setPeriod} options={[{ v: "week", l: "This week" }, { v: "month", l: "Month" }, { v: "year", l: "Year" }, { v: "all", l: "All time" }]} /></div>
+      <motion.div layoutId="period" className="mt-4 rounded-xl"><GlideSeg value={period} onChange={setPeriod} options={[{ v: "week", l: "This week" }, { v: "month", l: "This month" }, { v: "all", l: "All time" }]} /></motion.div>
 
-      <Card className="mt-3 p-0">
+      <motion.div layoutId="board" className="mt-3 rounded-2xl bg-card">
         <div className="grid border-b border-line px-4 py-3 text-sm font-semibold" style={{ gridTemplateColumns: `1.3fr repeat(${users.length}, 1fr)` }}>
           <span />
           {users.map((u) => <span key={u.id} className="flex items-center justify-end gap-1.5 truncate"><Dot color={u.color} />{u.name}</span>)}
         </div>
-        {metrics.map((m) => {
+        {metrics.filter((m) => more || PRIMARY.includes(m.key as string)).map((m) => {
           const vals = rows.map((r) => r[m.key] as number);
           const max = Math.max(...vals);
+          const Row = PRIMARY.includes(m.key as string) ? "div" : Reveal;
           return (
-            <div key={m.key} className="grid items-center border-b border-line/50 px-4 py-2.5 last:border-0" style={{ gridTemplateColumns: `1.3fr repeat(${users.length}, 1fr)` }}>
+            <Row key={m.key}><div className="grid items-center border-b border-line/50 px-4 py-2.5 last:border-0" style={{ gridTemplateColumns: `1.3fr repeat(${users.length}, 1fr)` }}>
               <span className="text-sm text-muted">{m.label}</span>
               {rows.map((r, i) => {
                 const lead = max > 0 && vals[i] === max && vals.filter((v) => v === max).length === 1;
@@ -78,17 +98,21 @@ export default function Home() {
                   </span>
                 );
               })}
-            </div>
+            </div></Row>
           );
         })}
-      </Card>
+        <button onClick={() => setMore(!more)} className="flex min-h-[48px] w-full items-center justify-center gap-1 text-sm font-semibold text-accent">
+          <Swap k={more}>{more ? "Fewer stats" : "More stats"}</Swap>
+          <motion.span animate={{ rotate: more ? 180 : 0 }}>▾</motion.span>
+        </button>
+      </motion.div>
       <p className="mt-2 px-1 text-xs text-muted">
         Streaks allow up to 2 rest days in a row. Weekly winner = most gym days, volume breaks ties.
         {lastWeek && <> Last week: <b className="text-white">{users.find((u) => u.id === lastWeek.winner)?.name ?? "draw"}</b>.</>}
       </p>
 
       <H>Attendance</H>
-      {users.map((u) => <Heatmap key={u.id} user={u} state={state} />)}
+      {users.map((u, i) => i === 0 ? <motion.div key={u.id} layoutId="heat" className="rounded-2xl"><Heatmap user={u} state={state} /></motion.div> : <Heatmap key={u.id} user={u} state={state} />)}
 
       <Challenges />
 
@@ -122,7 +146,8 @@ function Heatmap({ user, state }: { user: User; state: State }) {
         {cols.map((c, i) => (
           <div key={i} className="flex flex-1 flex-col gap-[3px]">
             {c.map((d) => (
-              <div key={d} title={fmtDay(d)} className="aspect-square w-full rounded-[3px]"
+              <motion.div key={d} title={fmtDay(d)} className="aspect-square w-full rounded-[3px]"
+                initial={false} animate={d === t && days.has(d) ? { scale: [1, 1.6, 1] } : undefined} transition={{ duration: 0.4 }}
                 style={{ background: d > t ? "transparent" : days.has(d) ? user.color : "#2c3139", outline: d === t ? "1px solid #fff" : undefined }} />
             ))}
           </div>
@@ -133,6 +158,8 @@ function Heatmap({ user, state }: { user: User; state: State }) {
   );
 }
 
+const PRIMARY = ["gymDays", "volume", "prs", "current"];
+
 const METRIC_LABEL = { gym_days: "Gym days", volume: "Volume (kg)", prs: "PRs", cardio_km: "Cardio km" } as const;
 
 function Challenges() {
@@ -140,10 +167,11 @@ function Challenges() {
   const [open, setOpen] = useState(false);
   const t = today();
   const [f, setF] = useState({ name: "", metric: "gym_days", start_day: t, end_day: addDays(t, 30), target: "" });
+  const c = useConfirm(900);
   const active = state.challenges.filter((c) => c.end_day >= addDays(t, -14));
   return (
     <>
-      <H right={<button className="text-sm font-semibold text-accent" onClick={() => requireLogin() && setOpen(true)}>+ New</button>}>Challenges</H>
+      <H right={<button className="min-h-[44px] px-2 text-sm font-semibold text-accent" onClick={() => requireLogin() && setOpen(true)}>+ New</button>}>Challenges</H>
       {!active.length && <Card className="text-sm text-muted">No challenges yet. Try &quot;Most gym days in January&quot;.</Card>}
       {active.map((c) => {
         const vals = state.users.map((u) => {
@@ -161,18 +189,20 @@ function Challenges() {
                 <div className="font-semibold">{c.name}</div>
                 <div className="text-xs text-muted">{METRIC_LABEL[c.metric]} · {fmtDay(c.start_day)} to {fmtDay(c.end_day)}{c.target ? ` · first to ${c.target}` : ""}</div>
               </div>
-              {done ? <span className="rounded-full bg-gold/20 px-2 py-0.5 text-xs text-gold">🏆 {leader.v > 0 ? leader.u.name : "No winner"}</span>
-                : <span className="text-xs text-muted">{dayNum(c.end_day) - dayNum(t)}d left</span>}
+              <div className="flex items-center gap-2">
+                {done ? <span className="rounded-full bg-gold/20 px-2 py-0.5 text-xs text-gold">🏆 {leader.v > 0 ? leader.u.name : "No winner"}</span>
+                  : <span className="text-xs text-muted">{dayNum(c.end_day) - dayNum(t)}d left</span>}
+                {state.me && <OriginMenu items={[{ label: "Delete", icon: "🗑", hold: true, onSelect: () => act("deleteChallenge", { id: c.id }, (s) => ({ ...s, challenges: s.challenges.filter((x) => x.id !== c.id) })).catch((e) => toast(e.message)) }]} />}
+              </div>
             </div>
             <div className="mt-3 grid gap-2">
               {vals.map(({ u, v }) => (
                 <div key={u.id}>
                   <div className="mb-1 flex justify-between text-xs"><span>{u.name}</span><b>{c.metric === "volume" ? fmtKg(v) : Math.round(v * 10) / 10}</b></div>
-                  <div className="h-2.5 rounded-full bg-card2"><div className="h-full rounded-full transition-all" style={{ width: `${Math.min(100, (v / max) * 100)}%`, background: u.color }} /></div>
+                  <div className="h-2.5 rounded-full bg-card2"><motion.div className="h-full rounded-full" initial={{ width: 0 }} animate={{ width: `${Math.min(100, (v / max) * 100)}%` }} transition={{ type: "spring", stiffness: 120, damping: 20 }} style={{ background: u.color }} /></div>
                 </div>
               ))}
             </div>
-            {state.me && <button className="mt-2 text-xs text-muted" onClick={async () => { if (confirm(`Delete "${c.name}"?`)) await act("deleteChallenge", { id: c.id }); }}>Delete</button>}
           </Card>
         );
       })}
@@ -189,7 +219,12 @@ function Challenges() {
             <Field label="End"><input type="date" className={inputCls} value={f.end_day} onChange={(e) => setF({ ...f, end_day: e.target.value })} /></Field>
           </div>
           <Field label="Target (optional, e.g. first to 20)"><input inputMode="decimal" className={inputCls} value={f.target} onChange={(e) => setF({ ...f, target: e.target.value })} /></Field>
-          <Btn onClick={async () => { try { await act("addChallenge", f); setOpen(false); toast("Challenge on 🔥"); } catch (e) { toast((e as Error).message); } }}>Create</Btn>
+          <ConfirmButton state={c.state} idle="Create challenge" done="Challenge on" onClick={async () => {
+            try {
+              await c.run(() => act("addChallenge", f, (s) => ({ ...s, challenges: [{ id: -Date.now(), name: f.name || "Challenge", metric: f.metric as "gym_days", start_day: f.start_day, end_day: f.end_day, target: f.target ? +f.target : null }, ...s.challenges] })));
+              setTimeout(() => setOpen(false), 700);
+            } catch (e) { toast((e as Error).message); }
+          }} />
         </div>
       </Sheet>
     </>
@@ -237,14 +272,14 @@ function Badges({ user, state }: { user: User; state: State }) {
 }
 
 function Feed() {
-  const { state } = useApp();
+  const { state, act, toast } = useApp();
   const items = useMemo(() => {
     const ex = new Map(state.exercises.map((e) => [e.id, e.name]));
-    const out: { day: string; at: string; user: User; text: string; sub: string; pr?: boolean }[] = [];
+    const out: { day: string; at: string; user: User; text: string; sub: string; pr?: boolean; workoutId?: number }[] = [];
     for (const u of state.users) {
       state.workouts.filter((w) => w.user_id === u.id).forEach((w) => {
         const names = [...new Set(w.sets.map((s) => ex.get(s.exercise_id)))];
-        out.push({ day: w.day, at: w.started_at, user: u, text: `${w.name}`, sub: `${names.length} exercise${names.length === 1 ? "" : "s"} · ${fmtKg(workoutVolume(w))}` });
+        out.push({ workoutId: w.id, day: w.day, at: w.started_at, user: u, text: `${w.name}`, sub: `${names.length} exercise${names.length === 1 ? "" : "s"} · ${fmtKg(workoutVolume(w))}` });
       });
       allPRs(state, u.id).filter((p) => p.type === "1RM").forEach((p) => {
         out.push({ day: p.day, at: p.day + "T23", user: u, text: `New PR: ${ex.get(p.exerciseId)}`, sub: `est. 1RM ${p.value} kg`, pr: true });
@@ -256,7 +291,7 @@ function Feed() {
   return (
     <Card className="p-0">
       {items.map((it, i) => (
-        <div key={i} className="flex items-center gap-3 border-b border-line/50 px-4 py-3 last:border-0">
+        <div key={i} className="flex items-center gap-3 border-b border-line/50 py-2 pl-4 pr-2 last:border-0">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold" style={{ background: it.user.color + "33", color: it.user.color }}>
             {it.pr ? "⭐" : it.user.name[0]}
           </span>
@@ -265,6 +300,16 @@ function Feed() {
             <div className="text-xs text-muted">{it.sub}</div>
           </div>
           <span className="shrink-0 text-xs text-muted">{fmtDay(it.day)}</span>
+          {it.workoutId && it.workoutId > 0 && (() => {
+            const likes = state.reactions.filter((r) => r.workout_id === it.workoutId);
+            const liked = likes.some((r) => r.user_id === state.me);
+            const own = it.user.id === state.me;
+            return <LiquidHeart liked={liked} count={likes.length} disabled={!state.me || own} onToggle={() => {
+              act("react", { workout_id: it.workoutId, on: !liked }, (s) => ({
+                ...s, reactions: liked ? s.reactions.filter((r) => !(r.user_id === state.me && r.workout_id === it.workoutId)) : [...s.reactions, { user_id: state.me!, workout_id: it.workoutId! }],
+              })).catch((e) => toast(e.message));
+            }} />;
+          })()}
         </div>
       ))}
     </Card>
