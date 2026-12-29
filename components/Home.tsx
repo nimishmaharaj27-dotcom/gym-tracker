@@ -1,11 +1,12 @@
 "use client";
 import { useMemo, useState } from "react";
 import { useApp } from "./App";
+import AttendanceCalendar from "./Calendar";
 import { Btn, Card, Dot, Field, H, Sheet, inputCls } from "./ui";
 import { motion } from "motion/react";
 import { ConfirmButton, DrawCheck, GlideSeg, LiquidHeart, Magnetic, OriginMenu, Reveal, Swap, useConfirm } from "./motion";
 import {
-  addDays, allPRs, dayNum, fmtDay, fmtKg, fromNum, gymDays, monthKey, streaks, today, userStats, weekStart, weeklyWins, workoutVolume,
+  addDays, allPRs, dayNum, fmtDay, fmtKg, gymDays, monthKey, streaks, today, userStats, weekStart, weeklyWins, workoutVolume,
 } from "@/lib/stats";
 import type { State, User } from "@/lib/types";
 
@@ -112,7 +113,7 @@ export default function Home() {
       </p>
 
       <H>Attendance</H>
-      {users.map((u, i) => i === 0 ? <motion.div key={u.id} layoutId="heat" className="rounded-2xl"><Heatmap user={u} state={state} /></motion.div> : <Heatmap key={u.id} user={u} state={state} />)}
+      <motion.div layoutId="heat" className="rounded-2xl"><AttendanceCalendar /></motion.div>
 
       <Challenges />
 
@@ -123,38 +124,6 @@ export default function Home() {
       <Feed />
       {!state.me && <Btn kind="soft" className="mt-4 w-full" onClick={requireLogin}>Log in to track your own</Btn>}
     </div>
-  );
-}
-
-function Heatmap({ user, state }: { user: User; state: State }) {
-  const days = new Set(gymDays(state, user.id));
-  const t = today();
-  const weeks = 26;
-  const start = dayNum(weekStart(t)) - (weeks - 1) * 7;
-  const cols = Array.from({ length: weeks }, (_, w) => Array.from({ length: 7 }, (_, d) => fromNum(start + w * 7 + d)));
-  const m = monthKey(t), y = t.slice(0, 4), wk = weekStart(t);
-  const all = [...days];
-  return (
-    <Card className="mb-2">
-      <div className="mb-2 flex items-center justify-between text-sm">
-        <span className="flex items-center gap-2 font-semibold"><Dot color={user.color} />{user.name}</span>
-        <span className="text-xs text-muted">
-          <b className="text-white">{all.filter((d) => d >= wk).length}</b> wk · <b className="text-white">{all.filter((d) => d.startsWith(m)).length}</b> mo · <b className="text-white">{all.filter((d) => d.startsWith(y)).length}</b> yr
-        </span>
-      </div>
-      <div className="flex gap-[3px] overflow-hidden">
-        {cols.map((c, i) => (
-          <div key={i} className="flex flex-1 flex-col gap-[3px]">
-            {c.map((d) => (
-              <motion.div key={d} title={fmtDay(d)} className="aspect-square w-full rounded-[3px]"
-                initial={false} animate={d === t && days.has(d) ? { scale: [1, 1.6, 1] } : undefined} transition={{ duration: 0.4 }}
-                style={{ background: d > t ? "transparent" : days.has(d) ? user.color : "#2c2c2e", outline: d === t ? "1px solid #fff" : undefined }} />
-            ))}
-          </div>
-        ))}
-      </div>
-      <div className="mt-1 flex justify-between text-[10px] text-muted"><span>{fmtDay(fromNum(start))}</span><span>Today</span></div>
-    </Card>
   );
 }
 
