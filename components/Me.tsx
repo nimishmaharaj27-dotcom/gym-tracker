@@ -3,7 +3,7 @@ import { ReactNode, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useApp } from "./App";
 import { Card, Field, H, inputCls } from "./ui";
-import { ConfirmButton, HoldButton, Magnetic, ProgressButton, Reveal, Switch, useConfirm } from "./motion";
+import { ConfirmButton, GlideSeg, HoldButton, Magnetic, ProgressButton, Reveal, Switch, useConfirm } from "./motion";
 import { fmtDay, today } from "@/lib/stats";
 
 const CARDIO = ["Run", "Walk", "Bike", "Rowing", "Elliptical", "Stairs", "Swim", "Other"];
@@ -119,7 +119,12 @@ export default function Me({ onLogin }: { onLogin: () => void }) {
       </Card>
 
       <H>Settings</H>
-      <Section id="profile" open={section} setOpen={setSection} title="Profile & overload" sub={`${me.name} · suggestions ${me.overload_on ? "on" : "off"}`}>
+      <Section id="profile" open={section} setOpen={setSection} title="Profile, goal & overload" sub={`${me.name} · ${me.weekly_goal}x a week · suggestions ${me.overload_on ? "on" : "off"}`}>
+        <div>
+          <div className="mb-1 text-xs text-muted">Weekly goal (sessions)</div>
+          <GlideSeg value={String(me.weekly_goal)} onChange={(v) => act("profile", { weekly_goal: +v }, setUser({ weekly_goal: +v })).catch(fail)}
+            options={["2", "3", "4", "5"].map((v) => ({ v, l: `${v}x` }))} />
+        </div>
         <Field label="Name"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name && name !== me.name && act("profile", { name }, setUser({ name })).catch(fail)} /></Field>
         <div>
           <div className="mb-1 text-xs text-muted">Colour (used in all charts)</div>

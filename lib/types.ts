@@ -1,12 +1,13 @@
 export type Kind = "N" | "W" | "F" | "D";
-export type User = { id: number; name: string; color: string; overload_on: boolean; has_pin: boolean };
+export type User = { id: number; name: string; color: string; overload_on: boolean; has_pin: boolean; weekly_goal: number };
 export type Exercise = { id: number; name: string; muscle: string; equipment: string };
 export type ExSetting = {
   user_id: number; exercise_id: number; rep_min: number; rep_max: number;
   increment: number | null; overload_on: boolean; goal_1rm: number | null; rest_sec: number;
 };
-export type TemplateItem = { exerciseId: number; note: string; sets: { kind: Kind; kg: number; reps: number }[] };
-export type Template = { id: number; user_id: number; name: string; items: TemplateItem[] };
+export type TemplateItem = { exerciseId: number; note: string; sets: { kind: Kind; kg: number; reps: number }[]; superset?: number };
+export type TemplateOptions = { easyStart?: boolean; restSec?: number };
+export type Template = { id: number; user_id: number; name: string; items: TemplateItem[]; options?: TemplateOptions };
 export type WSet = { exercise_id: number; position: number; set_index: number; kind: Kind; kg: number; reps: number };
 export type Workout = {
   id: number; user_id: number; name: string; day: string; started_at: string;

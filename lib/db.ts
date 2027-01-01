@@ -1,6 +1,6 @@
 import postgres from "postgres";
 import { randomBytes } from "crypto";
-import { SEED_EXERCISES, SEED_TEMPLATES } from "./seed";
+import { QUICK_TEMPLATES, SEED_EXERCISES, SEED_TEMPLATES } from "./seed";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -122,6 +122,9 @@ create table if not exists reactions (
   created_at timestamptz not null default now(),
   primary key (user_id, workout_id)
 );
+alter table templates add column if not exists options jsonb not null default '{}';
+alter table users add column if not exists weekly_goal int not null default 3;
+create table if not exists migrations (name text primary key, ran_at timestamptz not null default now());
 -- Lock tables to the server: the app talks to Postgres directly, never through Supabase's public API.
 alter table users enable row level security;
 alter table exercises enable row level security;
@@ -134,6 +137,7 @@ alter table bodyweight enable row level security;
 alter table cardio enable row level security;
 alter table challenges enable row level security;
 alter table reactions enable row level security;
+alter table migrations enable row level security;
 `;
 
 export const newApiKey = () => randomBytes(18).toString("base64url");
@@ -145,7 +149,7 @@ async function ensureSchema(sql: ReturnType<typeof postgres>) {
     await tx.unsafe(SCHEMA);
     await removeDuplicateSeed(tx);
     const [{ n }] = await tx`select count(*)::int as n from users`;
-    if (n > 0) return;
+    if (n > 0) { await runMigrations(tx); return; }
     const [nimish] = await tx`insert into users (name, color, api_key) values ('Nimish', '#3ba7ff', ${newApiKey()}) returning id`;
     await tx`insert into users (name, color, api_key) values ('Brother', '#ff7a45', ${newApiKey()})`;
     const ids = new Map<string, number>();
@@ -173,6 +177,7 @@ async function ensureSchema(sql: ReturnType<typeof postgres>) {
       }
       await tx`insert into checkins (user_id, day, source) values (${nimish.id}, ${t.day}, 'workout') on conflict do nothing`;
     }
+    await runMigrations(tx);
   });
 }
 
@@ -191,4 +196,47 @@ async function removeDuplicateSeed(tx: any) {
       and d.pin_hash is null
       and (k.pin_hash is not null or k.id < d.id)
       and not exists (select 1 from workouts w where w.user_id = d.id and w.started_at > d.created_at + interval '5 minutes')`;
+}
+
+/** One-time data changes, each recorded in the migrations table so it only ever runs once. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function runMigrations(tx: any) {
+  const done = new Set((await tx`select name from migrations`).map((r: { name: string }) => r.name));
+  const run = async (name: string, fn: () => Promise<void>) => {
+    if (done.has(name)) return;
+    await fn();
+    await tx`insert into migrations (name) values (${name}) on conflict do nothing`;
+  };
+  const [nimish] = await tx`select id from users where name = 'Nimish' order by id limit 1`;
+
+  // The 35.5 kg x 22 bench set on 12 Dec was a warm-up.
+  await run("2027-01-bench-warmup", async () => {
+    if (!nimish) return;
+    const [bench] = await tx`select id from exercises where name = 'Bench Press (Barbell)'`;
+    if (!bench) return;
+    await tx`update sets set kind = 'W' where exercise_id = ${bench.id} and kind = 'N' and kg = 35.5 and reps = 22
+      and workout_id in (select id from workouts where user_id = ${nimish.id} and day = '2026-12-12')`;
+    const tpls = await tx`select id, items from templates where user_id = ${nimish.id}`;
+    for (const t of tpls) {
+      let changed = false;
+      const items = (t.items as { exerciseId: number; sets: { kind: string; kg: number; reps: number }[] }[]).map((it) => {
+        if (it.exerciseId !== bench.id) return it;
+        return { ...it, sets: it.sets.map((s) => (s.kind === "N" && Number(s.kg) === 35.5 && s.reps === 22 ? (changed = true, { ...s, kind: "W" }) : s)) };
+      });
+      if (changed) await tx`update templates set items = ${tx.json(items)} where id = ${t.id}`;
+    }
+  });
+
+  // Quick A / Quick B: short full-body workouts with supersets (about 5 to 8 hard sets per muscle per week).
+  await run("2027-01-quick-templates", async () => {
+    if (!nimish) return;
+    const exRows = await tx`select id, name from exercises`;
+    const ids = new Map<string, number>(exRows.map((e: { id: number; name: string }) => [e.name, e.id]));
+    for (const q of QUICK_TEMPLATES) {
+      const [exists] = await tx`select id from templates where user_id = ${nimish.id} and name = ${q.name}`;
+      if (exists) continue;
+      const items = q.items.filter((it) => ids.has(it.name)).map((it) => ({ exerciseId: ids.get(it.name)!, note: it.note ?? "", sets: it.sets, superset: it.superset }));
+      await tx`insert into templates (user_id, name, items, options) values (${nimish.id}, ${q.name}, ${tx.json(items)}, ${tx.json(q.options)})`;
+    }
+  });
 }

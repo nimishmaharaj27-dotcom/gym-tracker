@@ -149,9 +149,13 @@ export function suggestSets(
 
   // Line each planned set up with the same set from last session (warm-ups with warm-ups, working with working).
   const prevWarm = prevSets.filter((s) => s.kind === "W");
+  // With a single hard set planned (e.g. easy start), base it on last session's best set, not its first.
+  const singleHard = planned.filter((x) => x.kind !== "W").length === 1 && lastWorkingSets.length > 1;
+  const topSet = singleHard ? lastWorkingSets.reduce((a, x) => (e1rm(x.kg, x.reps) > e1rm(a.kg, a.reps) ? x : a)) : null;
   const base = planned.map((p, i) => {
     const before = planned.slice(0, i);
     if (p.kind === "W") return prevWarm[before.filter((x) => x.kind === "W").length] ?? p;
+    if (topSet) return topSet;
     return lastWorkingSets[before.filter((x) => x.kind !== "W").length] ?? lastWorkingSets[lastWorkingSets.length - 1] ?? p;
   });
 
@@ -176,6 +180,12 @@ export function suggestSets(
     if (stalled >= 3) {
       const kg = Math.max(0, round(b.kg * 0.9, inc || 0.5));
       return { kind: p.kind, kg, reps: Math.max(b.reps, st.rep_min), reason: `No est. 1RM progress for ${stalled} sessions, so deload 10% and build back up`, changed: true };
+    }
+    // Way below the rep range (e.g. a heavy double): pick the weight that should give rep_min, from est. 1RM.
+    if (b.reps > 0 && b.reps < st.rep_min - 2 && b.kg > 0) {
+      const oneRm = e1rm(b.kg, b.reps);
+      const kg = Math.max(0, round(oneRm / (1 + st.rep_min / 30), inc || 0.5));
+      return { kind: p.kind, kg, reps: st.rep_min, reason: `Last time was ${b.kg} kg × ${b.reps}, well below your ${st.rep_min}-${st.rep_max} range. That's about ${r1(oneRm)} kg est. 1RM, so ${kg} kg should give ${st.rep_min} reps`, changed: true };
     }
     if (failedTwice) return { kind: p.kind, kg: b.kg, reps: b.reps, reason: `Below ${st.rep_min} reps two sessions running, so hold this weight`, changed: false };
     if (allTop && inc > 0) {

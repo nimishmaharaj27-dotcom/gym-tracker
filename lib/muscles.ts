@@ -7,7 +7,8 @@
  *   (≈25% left at 36 h) and a "growth window" is open for 36 h after a session.
  * - ~10 hard sets per muscle per week is a general minimum for maximising hypertrophy, with
  *   more volume giving more growth up to a point (Schoenfeld et al. 2017 dose-response).
- *   → weekly target 10 sets, diminishing returns, little extra past ~20.
+ *   Jeff Nippard's summary: 1-4 sets/week ≈ 64% of max gains, 5-9 ≈ 84%, 10+ ≈ max.
+ *   → weekly dose curve fitted to those tiers, little extra past ~20.
  * - Training a muscle at least twice a week beats once a week (Schoenfeld et al. 2016).
  *   → consistency rewards 2+ sessions per muscle per week.
  * - 1 to 3 weeks off causes little measurable muscle loss, and retraining after a break restores
@@ -77,9 +78,9 @@ export function musclesFor(ex: Exercise): { muscle: Muscle; w: number }[] {
 // ---- model constants (see header) ----
 const HEAT_TAU_H = 26;          // hours; ≈25% heat left at 36 h
 const WINDOW_H = 36;            // growth window after a session
-const WEEKLY_TARGET = 10;       // sets per muscle per week
+const WEEKLY_TARGET = 5;        // sets per muscle per week for consistency: the start of Nippard's ≈84% tier
 const SESSION_SOFT_CAP = 8;     // sets per muscle in one session before returns fade
-const K = 0.0105;               // calibrated: 10 sets/wk over 2 sessions for a year ≈ 50% of potential
+const K = 0.002;                // per day; calibrated so ~10 sets/wk for a year ≈ 50% of potential
 const GRACE_DAYS = 21;          // no size loss within 3 weeks off
 const DECAY_HALF_LIFE = 90;     // days, after the grace period
 const MEMORY_BOOST = 2;         // regaining previously built size is faster
@@ -126,11 +127,15 @@ function sessionHits(state: State, userId: number, asOf: number) {
   return hits;
 }
 
-/** Growth from one session: diminishing per-session returns, less once weekly volume passes ~20. */
-function sessionStimulus(sets: number, weekSetsBefore: number) {
-  const per = 1 - Math.exp(-sets / 5);
-  const over = Math.max(0, weekSetsBefore + sets - 20);
-  return per * (over > 0 ? Math.max(0.3, 1 - over / 20) : 1);
+/**
+ * Fraction of the maximum weekly growth stimulus for W hard sets per week.
+ * Fitted to Nippard's summary of the volume research: 1-4 sets ≈ 64%, 5-9 ≈ 84%, ~12 ≈ 100%,
+ * with only a little extra up to 20 sets.
+ */
+export function weeklyDose(w: number) {
+  if (w <= 0) return 0;
+  if (w <= 12) return Math.pow(w / 12, 0.284);
+  return 1 + 0.08 * (Math.min(w, 20) - 12) / 8;
 }
 
 export function muscleModel(state: State, userId: number, opts: { asOfDay?: string; now?: number } = {}): MuscleState[] {
@@ -148,13 +153,14 @@ export function muscleModel(state: State, userId: number, opts: { asOfDay?: stri
       let i = 0;
       const start = list[0].day;
       for (let d = start; d <= asOf; d++) {
-        while (i < list.length && list[i].day === d) {
-          const h = list[i];
-          const weekBefore = list.filter((x) => x.day > d - 7 && x.day <= d && x.t < h.t).reduce((a, x) => a + x.sets, 0);
+        while (i < list.length && list[i].day <= d) i++;
+        // Each day earns growth from the hard sets done in the last 7 days (the weekly dose).
+        let w = 0;
+        for (let j = i - 1; j >= 0 && list[j].day > d - 7; j--) w += list[j].sets;
+        if (w > 0) {
           const boost = g < peak * 0.98 ? MEMORY_BOOST : 1;
-          g += K * sessionStimulus(h.sets, weekBefore) * (1 - g) * boost;
+          g += K * weeklyDose(w) * (1 - g) * boost;
           peak = Math.max(peak, g);
-          i++;
         }
         const last = i > 0 ? list[i - 1].day : start;
         if (d - last > GRACE_DAYS) g *= Math.pow(0.5, 1 / DECAY_HALF_LIFE);
@@ -168,7 +174,7 @@ export function muscleModel(state: State, userId: number, opts: { asOfDay?: stri
     const heat = 1 - Math.exp(-decayed / 4);
     const hoursToFresh = decayed > 0.6 ? Math.max(0, HEAT_TAU_H * Math.log(decayed / 0.6)) : 0;
 
-    // ---- consistency: last 4 weeks, each week scored on volume (10 sets) and frequency (2x) ----
+    // ---- consistency: last 4 weeks, each week scored on volume (5+ sets) and frequency (2x) ----
     let cons = 0;
     for (let wk = 0; wk < 4; wk++) {
       const hi = asOf - wk * 7, lo = hi - 6;

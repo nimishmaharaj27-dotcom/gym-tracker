@@ -113,20 +113,21 @@ export async function POST(req: Request) {
     case "saveTemplate": {
       const items = Array.isArray(body.items) ? body.items : [];
       const name = String(body.name || "Template").slice(0, 80);
+      const opts = body.options && typeof body.options === "object" ? body.options : null;
       if (body.id) {
-        await sql`update templates set name = ${name}, items = ${sql.json(items)} where id = ${Number(body.id)} and user_id = ${me}`;
+        await sql`update templates set name = ${name}, items = ${sql.json(items)}, options = coalesce(${opts ? sql.json(opts) : null}, options) where id = ${Number(body.id)} and user_id = ${me}`;
         return ok({ id: Number(body.id) });
       }
-      const [t] = await sql`insert into templates (user_id, name, items) values (${me}, ${name}, ${sql.json(items)}) returning id`;
+      const [t] = await sql`insert into templates (user_id, name, items, options) values (${me}, ${name}, ${sql.json(items)}, ${sql.json(opts ?? {})}) returning id`;
       return ok({ id: t.id });
     }
     case "deleteTemplate":
       await sql`delete from templates where id = ${Number(body.id)} and user_id = ${me}`;
       return ok();
     case "copyTemplate": {
-      const [t] = await sql`select name, items from templates where id = ${Number(body.id)}`;
+      const [t] = await sql`select name, items, options from templates where id = ${Number(body.id)}`;
       if (!t) return bad("Template not found", 404);
-      await sql`insert into templates (user_id, name, items) values (${me}, ${t.name}, ${sql.json(t.items)})`;
+      await sql`insert into templates (user_id, name, items, options) values (${me}, ${t.name}, ${sql.json(t.items)}, ${sql.json(t.options ?? {})})`;
       return ok();
     }
     case "addExercise": {
@@ -150,7 +151,8 @@ export async function POST(req: Request) {
       const name = String(body.name ?? "").trim().slice(0, 40);
       const color = /^#[0-9a-f]{6}$/i.test(body.color) ? body.color : null;
       await sql`update users set name = coalesce(nullif(${name}, ''), name), color = coalesce(${color}, color),
-        overload_on = coalesce(${typeof body.overload_on === "boolean" ? body.overload_on : null}, overload_on) where id = ${me}`;
+        overload_on = coalesce(${typeof body.overload_on === "boolean" ? body.overload_on : null}, overload_on),
+        weekly_goal = coalesce(${Number.isInteger(body.weekly_goal) && body.weekly_goal >= 1 && body.weekly_goal <= 7 ? body.weekly_goal : null}, weekly_goal) where id = ${me}`;
       return ok();
     }
     case "changePin": {

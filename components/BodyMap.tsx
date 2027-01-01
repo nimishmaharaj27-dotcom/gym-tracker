@@ -6,6 +6,7 @@ import { Card, H } from "./ui";
 import { GlideSeg, Reveal, TiltSlider } from "./motion";
 import { MUSCLE_LABEL, STATUS_TEXT, WEEKLY_SET_TARGET, muscleModel, type Muscle, type MuscleState } from "@/lib/muscles";
 import { addDays, fmtDay, today } from "@/lib/stats";
+import { tier } from "@/lib/plan";
 import { BACK_BODY, BACK_NEUTRAL, BACK_SHAPES, FRONT_BODY, FRONT_NEUTRAL, FRONT_SHAPES } from "@/lib/bodyShapes";
 
 const heatColor = (h: number) => `hsl(${Math.round(48 - 48 * h)} 100% ${Math.round(58 - 6 * h)}%)`;
@@ -72,8 +73,10 @@ export default function BodyMap({ userId }: { userId: number }) {
   const trained = model.filter((m) => m.status !== "untrained");
   const overall = trained.length ? trained.reduce((a, m) => a + m.consistency, 0) / trained.length : 0;
   const sel = selected ? data.get(selected)! : null;
-  const under = trained.filter((m) => m.setsThisWeek < WEEKLY_SET_TARGET).sort((a, b) => a.setsThisWeek - b.setsThisWeek);
-  const ready = trained.filter((m) => m.heat < 0.15 && m.status !== "detraining");
+  const under = trained.filter((m) => m.setsThisWeek < WEEKLY_SET_TARGET && m.status !== "detraining").sort((a, b) => a.setsThisWeek - b.setsThisWeek);
+  const tierCounts = { none: 0, min: 0, good: 0, max: 0 } as Record<string, number>;
+  trained.forEach((m) => { tierCounts[tier(m.setsThisWeek).key]++; });
+  const ready = trained.filter((m) => m.heat < 0.15 && (m.hoursSince ?? 99) >= 24 && m.status !== "detraining");
   const hot = trained.filter((m) => m.heat >= 0.35).sort((a, b) => b.heat - a.heat);
 
   return (
@@ -120,7 +123,7 @@ export default function BodyMap({ userId }: { userId: number }) {
                 <p className="text-sm text-muted">{STATUS_TEXT[sel.status]}{sel.status === "recovering" && sel.hoursToFresh > 0 ? `, fresh in ~${Math.round(sel.hoursToFresh)} h` : ""}</p>
                 <div className="mt-3 grid gap-3">
                   <Meter label="Recovery heat" value={sel.heat} color={heatColor(sel.heat)} right={`${Math.round(sel.heat * 100)}%`} />
-                  <Meter label={`Sets this week (target ${WEEKLY_SET_TARGET}+)`} value={Math.min(1, sel.setsThisWeek / 20)} mark={WEEKLY_SET_TARGET / 20} color="#2f9bff" right={`${Math.round(sel.setsThisWeek * 10) / 10}`} />
+                  <TierMeter sets={sel.setsThisWeek} />
                   <Meter label="Sessions this week (target 2)" value={Math.min(1, sel.sessionsThisWeek / 3)} mark={2 / 3} color="#2f9bff" right={`${sel.sessionsThisWeek}`} />
                   <Meter label="Consistency (last 4 weeks)" value={sel.consistency} color="#3ddc84" right={`${Math.round(sel.consistency * 100)}%`} />
                   <Meter label="Development" value={Math.min(1, sel.growth / maxG)} color="#3b82f6"
@@ -135,11 +138,27 @@ export default function BodyMap({ userId }: { userId: number }) {
         )}
       </AnimatePresence>
 
+      <H>This week&apos;s growth tiers</H>
+      <Card>
+        <div className="grid grid-cols-4 gap-2 text-center">
+          {(["none", "min", "good", "max"] as const).map((k) => {
+            const t = tier(k === "none" ? 0 : k === "min" ? 2 : k === "good" ? 7 : 12);
+            return (
+              <div key={k} className="rounded-xl bg-card2 p-2">
+                <div className="text-xl font-extrabold" style={{ color: t.color }}>{tierCounts[k]}</div>
+                <div className="text-[10px] leading-tight text-muted">{k === "none" ? "0 sets" : k === "min" ? "1-4 sets ≈64%" : k === "good" ? "5-9 sets ≈84%" : "10+ sets ≈max"}</div>
+              </div>
+            );
+          })}
+        </div>
+        <p className="mt-2 text-xs text-muted">Muscles you train, grouped by hard sets in the last 7 days. Per Jeff Nippard, 5 to 9 hard sets a week already gets you about 84% of the growth, so you don&apos;t need to chase 10+.</p>
+      </Card>
+
       <H>Overall consistency</H>
       <Card>
         <div className="flex items-baseline justify-between"><span className="text-3xl font-extrabold">{Math.round(overall * 100)}%</span><span className="text-xs text-muted">last 4 weeks, trained muscles</span></div>
         <div className="mt-2 h-2.5 rounded-full bg-card2"><motion.div className="h-full rounded-full bg-[#3ddc84]" initial={false} animate={{ width: `${overall * 100}%` }} /></div>
-        <p className="mt-2 text-xs text-muted">Each week scores 10+ sets and 2+ sessions per muscle. A week off drops this right away, even though real muscle loss only starts after about 3 weeks.</p>
+        <p className="mt-2 text-xs text-muted">Each week scores 5+ hard sets and 2+ sessions per muscle. A week off drops this right away, even though real muscle loss only starts after about 3 weeks.</p>
       </Card>
 
       {hot.length > 0 && <>
@@ -152,12 +171,12 @@ export default function BodyMap({ userId }: { userId: number }) {
       </>}
       {under.length > 0 && <>
         <H>Under {WEEKLY_SET_TARGET} sets this week</H>
-        <Chips list={under} onPick={pick} sub={(m) => `${Math.round(m.setsThisWeek * 10) / 10}/${WEEKLY_SET_TARGET}`} />
+        <Chips list={under} onPick={pick} sub={(m) => `${Math.round(m.setsThisWeek * 10) / 10} · ${tier(m.setsThisWeek).label}`} />
       </>}
 
       <Card className="mt-6 text-xs text-muted">
         <b className="text-white">How this is calculated.</b> Heat is highest right after training and fades over 1 to 3 days depending on how many sets you did. The growth window lasts about 36 hours, matching how long protein synthesis stays raised after a session.
-        Growth is added per session with diminishing returns, rewarding about 10 to 20 sets per muscle per week spread over 2+ sessions. Weeks off add nothing,
+        Growth each day follows the hard sets done in the last 7 days, using Jeff Nippard&apos;s tiers (1 to 4 sets ≈ 64% of max, 5 to 9 ≈ 84%, 10+ ≈ max), with little extra past 20. Weeks off add nothing,
         size only starts dropping after 3 weeks off, and rebuilding lost size is faster. It&apos;s an estimate from your logged sets, not a scan.
       </Card>
     </div>
@@ -185,6 +204,21 @@ function Chips({ list, onPick, sub }: { list: MuscleState[]; onPick: (m: Muscle)
           {MUSCLE_LABEL[m.muscle]}<span className="text-xs text-muted">{sub(m)}</span>
         </button>
       ))}
+    </div>
+  );
+}
+
+function TierMeter({ sets }: { sets: number }) {
+  const t = tier(sets);
+  const max = 14;
+  return (
+    <div>
+      <div className="mb-1 flex justify-between text-xs"><span className="text-muted">Hard sets, last 7 days</span><b style={{ color: t.color }}>{Math.round(sets * 10) / 10} · {t.label}</b></div>
+      <div className="relative h-2.5 rounded-full bg-card2">
+        <motion.div className="h-full rounded-full" style={{ background: t.color }} initial={{ width: 0 }} animate={{ width: `${Math.max(2, Math.min(1, sets / max) * 100)}%` }} transition={{ type: "spring", stiffness: 140, damping: 20 }} />
+        {[4.5, 9.5].map((m) => <span key={m} className="absolute -top-0.5 h-3.5 w-0.5 rounded bg-white/60" style={{ left: `${(m / max) * 100}%` }} />)}
+      </div>
+      <div className="mt-1 flex text-[10px] text-muted"><span style={{ width: `${(4.5 / max) * 100}%` }}>≈64%</span><span style={{ width: `${(5 / max) * 100}%` }}>≈84%</span><span>max</span></div>
     </div>
   );
 }

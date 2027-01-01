@@ -10,10 +10,10 @@ export async function GET() {
     const sql = await db();
     const me = await sessionUser();
     const [users, exercises, settings, templates, workouts, sets, checkins, bodyweight, cardio, challenges, reactions] = await Promise.all([
-      sql`select id, name, color, overload_on, (pin_hash is not null) as has_pin from users order by id`,
+      sql`select id, name, color, overload_on, weekly_goal, (pin_hash is not null) as has_pin from users order by id`,
       sql`select id, name, muscle, equipment from exercises order by name`,
       sql`select user_id, exercise_id, rep_min, rep_max, increment::float8 as increment, overload_on, goal_1rm::float8 as goal_1rm, rest_sec from exercise_settings`,
-      sql`select id, user_id, name, items from templates order by id`,
+      sql`select id, user_id, name, items, options from templates order by id`,
       sql`select id, user_id, name, to_char(day, 'YYYY-MM-DD') as day, started_at, duration_min, notes, energy from workouts order by day, started_at`,
       sql`select workout_id, exercise_id, position, set_index, kind, kg::float8 as kg, reps from sets order by workout_id, position, set_index`,
       sql`select user_id, to_char(day, 'YYYY-MM-DD') as day, source from checkins order by day`,

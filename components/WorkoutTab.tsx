@@ -9,23 +9,28 @@ import {
   ConfirmButton, DrawCheck, HoldButton, Magnetic, OriginMenu, Reveal, Swap, TiltSlider, useConfirm, useStageFocus,
 } from "./motion";
 import { allPRs, fmtDay, fmtKg, sessionsFor, settingFor, suggestSets, today, working, workoutVolume } from "@/lib/stats";
+import { easyItems, easyStartInfo, estimateMinutes, weekProgress } from "@/lib/plan";
+import WeekRing from "./WeekRing";
 import type { Exercise, Kind, State, Template, TemplateItem, Workout } from "@/lib/types";
 
 type LSet = { kind: Kind; kg: string; reps: string; done: boolean; reason?: string; changed?: boolean };
-type LEx = { exerciseId: number; note: string; sets: LSet[] };
-type Active = { userId: number; name: string; templateId: number | null; editId: number | null; startedAt: string; day: string; exercises: LEx[] };
+type LEx = { exerciseId: number; note: string; sets: LSet[]; superset?: number };
+type Active = {
+  userId: number; name: string; templateId: number | null; editId: number | null; startedAt: string; day: string; exercises: LEx[];
+  restSec?: number; estimate?: number; easy?: { week: number; fullFrom: string };
+};
 
 const KEY = "gt_active_workout";
 const load = (): Active | null => { try { const v = localStorage.getItem(KEY); return v ? JSON.parse(v) : null; } catch { return null; } };
 const save = (a: Active | null) => { try { if (a) localStorage.setItem(KEY, JSON.stringify(a)); else localStorage.removeItem(KEY); } catch { /* private mode */ } };
 
-function buildExercise(state: State, userId: number, ex: Exercise, planned: TemplateItem["sets"], note = ""): LEx {
+function buildExercise(state: State, userId: number, ex: Exercise, planned: TemplateItem["sets"], note = "", superset?: number): LEx {
   if (!planned.length) {
     const last = sessionsFor(state, userId, ex.id).pop();
     planned = last ? last.sets.map((s) => ({ kind: s.kind, kg: s.kg, reps: s.reps })) : [{ kind: "N", kg: 0, reps: 10 }, { kind: "N", kg: 0, reps: 10 }, { kind: "N", kg: 0, reps: 10 }];
   }
   const sug = suggestSets(state, userId, ex, planned);
-  return { exerciseId: ex.id, note, sets: sug.map((s) => ({ kind: s.kind, kg: s.kg ? String(s.kg) : "", reps: s.reps ? String(s.reps) : "", done: false, reason: s.reason, changed: s.changed })) };
+  return { exerciseId: ex.id, note, superset, sets: sug.map((s) => ({ kind: s.kind, kg: s.kg ? String(s.kg) : "", reps: s.reps ? String(s.reps) : "", done: false, reason: s.reason, changed: s.changed })) };
 }
 
 function groupSets(w: Workout) {
@@ -50,10 +55,19 @@ export default function WorkoutTab() {
     if (!requireLogin()) return;
     const me = state.me!;
     if (active && !confirm("You already have a workout going. Replace it?")) return;
-    const exercises = editOf
+    const exercises: LEx[] = editOf
       ? groupSets(editOf).map((g) => ({ exerciseId: g.exerciseId, note: "", sets: g.sets.map((s) => ({ kind: s.kind, kg: String(s.kg), reps: String(s.reps), done: true })) }))
-      : items.map((it) => exById.get(it.exerciseId)).filter(Boolean).map((ex, i) => buildExercise(state, me, ex!, items[i].sets, items[i].note));
-    update({ userId: me, name, templateId, editId: editOf?.id ?? null, startedAt: new Date().toISOString(), day: editOf?.day ?? today(), exercises });
+      : [];
+    const tpl = templateId ? state.templates.find((t) => t.id === templateId) ?? null : null;
+    const easy = !editOf && tpl?.user_id === me ? easyStartInfo(state, me, tpl) : null;
+    const use = easy?.active ? easyItems(items) : items;
+    if (!editOf) for (const it of use) { const ex = exById.get(it.exerciseId); if (ex) exercises.push(buildExercise(state, me, ex, it.sets, it.note, it.superset)); }
+    const restSec = tpl?.options?.restSec;
+    update({
+      userId: me, name, templateId, editId: editOf?.id ?? null, startedAt: new Date().toISOString(), day: editOf?.day ?? today(), exercises,
+      restSec, estimate: use.length ? estimateMinutes(use, restSec ?? 120) : undefined,
+      easy: easy?.active ? { week: easy.week, fullFrom: easy.fullFrom } : undefined,
+    });
     setPreview(null);
   };
 
@@ -68,6 +82,16 @@ export default function WorkoutTab() {
 
   return (
     <div>
+      {state.me && (() => {
+        const wp = weekProgress(state, state.me);
+        return (
+          <div className="mt-3 flex items-center gap-3 rounded-2xl bg-card p-3">
+            <WeekRing done={wp.done} goal={wp.goal} />
+            <div className="text-sm"><b>{wp.hit ? "Weekly goal hit 🔥" : `${wp.goal - wp.done} more session${wp.goal - wp.done === 1 ? "" : "s"} this week`}</b>
+              <div className="text-xs text-muted">Goal: {wp.goal} a week. Change it in Me.</div></div>
+          </div>
+        );
+      })()}
       {/* (9) two clear choices up top; (8) big, close targets */}
       <div className="mt-3 grid grid-cols-2 gap-2">
         <button className="min-h-[56px] rounded-2xl bg-accent font-semibold active:scale-[.97]" onClick={() => start("Workout", [], null)}>Start empty</button>
@@ -108,6 +132,8 @@ function TemplateCard({ t, state, onClick, owner, hidden }: { t: Template; state
   const names = t.items.map((i) => state.exercises.find((e) => e.id === i.exerciseId)?.name ?? "").filter(Boolean);
   const last = state.workouts.filter((w) => w.user_id === t.user_id && w.name === t.name).slice(-1)[0];
   const u = state.users.find((x) => x.id === t.user_id);
+  const easy = easyStartInfo(state, t.user_id, t);
+  const mins = estimateMinutes(easy?.active ? easyItems(t.items) : t.items, t.options?.restSec ?? 120);
   // While open, the card *is* the overlay (same layoutId), so leave a placeholder in the grid.
   if (hidden) return <div className="min-h-[112px]" />;
   return (
@@ -115,7 +141,11 @@ function TemplateCard({ t, state, onClick, owner, hidden }: { t: Template; state
     <motion.button layoutId={`tpl-${t.id}`} onClick={onClick} style={{ borderRadius: 16 }}
       transition={{ type: "spring", stiffness: 420, damping: 38 }}
       className="min-h-[112px] border border-line bg-card p-3 text-left active:scale-[.98]">
-      <motion.div layoutId={`tpl-title-${t.id}`} className="font-semibold">{t.name}</motion.div>
+      <div className="flex items-start justify-between gap-1">
+        <motion.div layoutId={`tpl-title-${t.id}`} className="font-semibold">{t.name}</motion.div>
+        {t.items.length > 0 && <span className="shrink-0 rounded-full bg-card2 px-2 py-0.5 text-[11px] text-muted">~{mins} min</span>}
+      </div>
+      {easy?.active && <div className="mt-1 inline-block rounded-full bg-[#3ddc84]/15 px-2 py-0.5 text-[11px] font-semibold text-[#3ddc84]">Easy start · week {easy.week}</div>}
       <div className="mt-1 line-clamp-2 text-xs text-muted">{names.join(", ") || "Empty"}</div>
       <div className="mt-2 flex items-center gap-1 text-[11px] text-muted">
         {owner && u && <><Dot color={u.color} /> {u.name} · </>}
@@ -146,12 +176,25 @@ function TemplateView({ t, onClose, onStart }: { t: Template; onClose: () => voi
             : <motion.div layoutId={`tpl-title-${t.id}`} className="text-xl font-bold">{t.name}</motion.div>}
           <button onClick={onClose} aria-label="Close" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-card2">✕</button>
         </div>
+        {(() => {
+          const easy = easyStartInfo(state, t.user_id, t);
+          const use = easy?.active ? easyItems(items) : items;
+          return items.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+              <span className="rounded-full bg-card2 px-2.5 py-1">⏱ ~{estimateMinutes(use, t.options?.restSec ?? 120)} min</span>
+              {t.options?.restSec && <span className="rounded-full bg-card2 px-2.5 py-1">{t.options.restSec}s rest</span>}
+              {items.some((x) => x.superset !== undefined) && <span className="rounded-full bg-card2 px-2.5 py-1">Supersets</span>}
+              {easy?.active && <span className="rounded-full bg-[#3ddc84]/15 px-2.5 py-1 font-semibold text-[#3ddc84]">Easy start: 1 hard set each until {fmtDay(easy.fullFrom)}</span>}
+            </div>
+          );
+        })()}
         <div className="mt-3 grid gap-2">
           {items.map((it, i) => (
             <Reveal key={`${it.exerciseId}-${i}`} delay={0.06 + i * 0.035}>
-              <div className="flex items-center gap-3 rounded-xl bg-card2 p-3">
+              <div className={`flex items-center gap-3 rounded-xl bg-card2 p-3 ${it.superset !== undefined ? "border-l-4" : ""}`} style={it.superset !== undefined ? { borderColor: SS_COLORS[(it.superset - 1) % SS_COLORS.length] } : undefined}>
                 <div className="flex-1">
-                  <div className="font-semibold">{it.sets.length || 3} × {ex(it.exerciseId)?.name}</div>
+                  {it.superset !== undefined && items.findIndex((x) => x.superset === it.superset) === i && <div className="mb-0.5 text-[10px] font-bold uppercase tracking-wide" style={{ color: SS_COLORS[(it.superset - 1) % SS_COLORS.length] }}>Superset {String.fromCharCode(64 + it.superset)}</div>}
+                  <div className="font-semibold">{it.sets.filter((x) => x.kind !== "W").length || 3} × {ex(it.exerciseId)?.name}</div>
                   <div className="text-xs text-muted">{ex(it.exerciseId)?.muscle}{it.note && ` · ${it.note}`}</div>
                 </div>
                 {edit && <>
@@ -168,7 +211,7 @@ function TemplateView({ t, onClose, onStart }: { t: Template; onClose: () => voi
             {!edit && <Magnetic strength={0.15}><button className="min-h-[56px] w-full rounded-2xl bg-accent text-lg font-bold active:scale-[.98]" onClick={onStart}>Start workout</button></Magnetic>}
             {edit && <ConfirmButton state={c.state} idle="Save template" onClick={async () => {
               try {
-                const r = await c.run(() => act("saveTemplate", { id: t.id || undefined, name, items },
+                const r = await c.run(() => act("saveTemplate", { id: t.id || undefined, name, items, options: t.options },
                   (s) => ({ ...s, templates: t.id ? s.templates.map((x) => (x.id === t.id ? { ...x, name, items } : x)) : [...s.templates, { id: -Date.now(), user_id: s.me!, name, items }] })));
                 if (r) setTimeout(onClose, 600);
               } catch (e) { toast((e as Error).message); }
@@ -226,6 +269,7 @@ function HistoryItem({ w, state, onDelete, onEdit, onRepeat }: { w: Workout; sta
 
 // ------------------------- live logger -------------------------
 
+export const SS_COLORS = ["#b18cff", "#46d4d4", "#ff9f45", "#ff5d9e"];
 const KIND_NEXT: Record<Kind, Kind> = { N: "W", W: "F", F: "D", D: "N" };
 const KIND_STYLE: Record<Kind, string> = { N: "bg-card2", W: "bg-warn/20 text-warn", F: "bg-bad/20 text-bad", D: "bg-accent/20 text-accent" };
 
@@ -263,18 +307,38 @@ function Logger({ active, update }: { active: Active; update: (a: Active | null)
     update(a);
   };
   const elapsed = Math.floor((now - new Date(active.startedAt).getTime()) / 60000);
+  // On pace: compare time used with the share of sets ticked off.
+  const totalSets = active.exercises.reduce((a, e) => a + e.sets.length, 0);
+  const doneSets = active.exercises.reduce((a, e) => a + e.sets.filter((s) => s.done).length, 0);
+  const pace = !active.editId && active.estimate && elapsed >= 3 ? (() => {
+    const behind = Math.round(elapsed - active.estimate * (doneSets / Math.max(1, totalSets)));
+    return behind > 4 ? { key: "behind", text: `${behind} min behind plan` } : { key: "on", text: "On pace" };
+  })() : null;
+  const restFor = (e: Exercise) => {
+    const custom = state.settings.some((x) => x.user_id === me && x.exercise_id === e.id);
+    return custom ? settingFor(state, me, e).rest_sec : active.restSec ?? settingFor(state, me, e).rest_sec;
+  };
+  const [nextHint, setNextHint] = useState<string | null>(null);
   const doneCount = active.exercises.reduce((a, e) => a + e.sets.filter((s) => s.done).length, 0);
 
   return (
     <div className="pb-40">
       <div className="mt-2 flex items-center gap-2">
         <input className="min-w-0 flex-1 bg-transparent text-xl font-bold outline-none" value={active.name} onChange={(e) => update({ ...active, name: e.target.value })} />
-        <span className="rounded-lg bg-card px-2 py-1 text-sm tabular-nums text-muted">⏱ {active.editId ? "edit" : `${elapsed}m`}</span>
+        <span className="rounded-lg bg-card px-2 py-1 text-sm tabular-nums text-muted">⏱ {active.editId ? "edit" : `${elapsed}${active.estimate ? `/${active.estimate}` : ""}m`}</span>
         {/* Cancel: instant if nothing's been ticked yet (accidental start), hold to confirm once sets are done */}
         <button onClick={() => (doneCount === 0 ? update(null) : setDiscard(true))}
           className="min-h-[44px] rounded-full bg-bad/15 px-4 text-sm font-semibold text-bad active:scale-[.96]">Cancel</button>
       </div>
-      <input type="date" className="mt-1 min-h-[40px] rounded-lg bg-card px-2 text-sm text-muted" value={active.day} onChange={(e) => update({ ...active, day: e.target.value })} />
+      <div className="mt-1 flex flex-wrap items-center gap-2">
+        <input type="date" className="min-h-[40px] rounded-lg bg-card px-2 text-sm text-muted" value={active.day} onChange={(e) => update({ ...active, day: e.target.value })} />
+        {pace && <Swap k={pace.key}><span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${pace.key === "on" ? "bg-[#3ddc84]/15 text-[#3ddc84]" : "bg-warn/15 text-warn"}`}>{pace.text}</span></Swap>}
+      </div>
+      {active.easy && (
+        <div className="mt-3 rounded-xl bg-[#3ddc84]/10 p-3 text-sm">
+          <b className="text-[#3ddc84]">Easy start · week {active.easy.week} of 2.</b> One hard set per exercise, taken close to failure. Full sets from {fmtDay(active.easy.fullFrom)}.
+        </div>
+      )}
 
       {active.exercises.map((le, ei) => {
         const e = ex(le.exerciseId);
@@ -282,9 +346,18 @@ function Logger({ active, update }: { active: Active; update: (a: Active | null)
         const prev = sessionsFor(state, me, e.id).filter((s) => s.workoutId !== active.editId).pop();
         const prevWarm = prev?.sets.filter((s) => s.kind === "W") ?? [];
         const prevWork = prev ? working(prev.sets) : [];
-        const st = settingFor(state, me, e);
+        const rest = restFor(e);
+        const group = le.superset !== undefined ? active.exercises.map((x, j) => ({ x, j })).filter(({ x }) => x.superset === le.superset) : [];
+        const firstInGroup = group[0]?.j === ei;
+        const partner = group.find(({ j }) => j > ei);
+        const ssColor = le.superset !== undefined ? SS_COLORS[(le.superset - 1) % SS_COLORS.length] : undefined;
         return (
-          <div key={`${le.exerciseId}-${ei}`} className="mt-6">
+          <div key={`${le.exerciseId}-${ei}`} className={le.superset !== undefined ? `border-l-4 pl-3 ${firstInGroup ? "mt-6" : "mt-3"}` : "mt-6"} style={ssColor ? { borderColor: ssColor } : undefined}>
+            {le.superset !== undefined && firstInGroup && (
+              <div className="mb-1 text-[11px] font-bold uppercase tracking-wide" style={{ color: ssColor }}>
+                Superset {String.fromCharCode(64 + le.superset)} · alternate sets, rest after each round
+              </div>
+            )}
             <div className="flex items-center justify-between gap-2">
               <button className="min-h-[44px] text-left text-[17px] font-semibold text-accent" onClick={() => setSettingsEx(e)}>{e.name}</button>
               <OriginMenu items={[
@@ -322,7 +395,13 @@ function Logger({ active, update }: { active: Active; update: (a: Active | null)
                     onClick={() => {
                       const done = !s.done;
                       set(ei, si, { done });
-                      if (done) { beeped.current = false; setRest({ end: Date.now() + st.rest_sec * 1000, total: st.rest_sec }); }
+                      if (!done) return;
+                      // Superset: go straight to the partner exercise; rest only after the last one in the round.
+                      if (partner) {
+                        setRest(null);
+                        setNextHint(`Now: ${ex(partner.x.exerciseId)?.name} · set ${si + 1}`);
+                        setTimeout(() => setNextHint(null), 3500);
+                      } else { beeped.current = false; setNextHint(null); setRest({ end: Date.now() + rest * 1000, total: rest }); }
                     }} className={`grid h-11 place-items-center rounded-lg transition-colors duration-100 ${s.done ? "bg-[#2fb36b] text-white" : "bg-card2 text-muted"}`}>
                     {s.done ? <DrawCheck size={20} duration={0.16} /> : <span className="text-lg">✓</span>}
                   </motion.button>
@@ -335,7 +414,7 @@ function Logger({ active, update }: { active: Active; update: (a: Active | null)
                 const last = a.exercises[ei].sets.slice(-1)[0];
                 a.exercises[ei].sets.push({ kind: "N", kg: last?.kg ?? "", reps: last?.reps ?? "", done: false });
                 update(a);
-              }}>+ Add set ({Math.floor(st.rest_sec / 60)}:{String(st.rest_sec % 60).padStart(2, "0")})</button>
+              }}>+ Add set ({Math.floor(rest / 60)}:{String(rest % 60).padStart(2, "0")})</button>
               {le.sets.length > 0 && <button className="min-h-[44px] rounded-lg bg-card px-4 text-sm" onClick={() => {
                 const a = structuredClone(active); a.exercises[ei].sets.pop(); update(a);
               }}>− Set</button>}
@@ -349,6 +428,10 @@ function Logger({ active, update }: { active: Active; update: (a: Active | null)
       {/* (8) Finish lives in the thumb zone, always reachable */}
       <div className="fixed inset-x-0 bottom-[64px] z-30 mx-auto max-w-lg px-4 pb-safe">
         <AnimatePresence>
+          {nextHint && !rest && (
+            <motion.div key="hint" initial={{ y: 12, opacity: 0, filter: "blur(4px)" }} animate={{ y: 0, opacity: 1, filter: "blur(0px)" }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }}
+              className="mb-2 rounded-2xl bg-card2 p-3 text-center text-sm font-semibold shadow-xl">⚡ {nextHint}</motion.div>
+          )}
           {rest && (
             <motion.div key="rest" initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 20, opacity: 0 }} transition={{ duration: 0.16 }}
               className="mb-2 flex items-center gap-2 rounded-2xl bg-card2 p-2 shadow-xl">
@@ -393,7 +476,7 @@ function FinishSheet({ open, active, elapsed, onClose, onDone }: { open: boolean
   const [notes, setNotes] = useState("");
   const [energy, setEnergy] = useState(6);
   const [saveTpl, setSaveTpl] = useState(false);
-  const [prs, setPrs] = useState<string[] | null>(null);
+  const [result, setResult] = useState<{ prs: string[]; week: ReturnType<typeof weekProgress>; wasHit: boolean } | null>(null);
   const c = useConfirm(5000);
   const anyDone = active.exercises.some((e) => e.sets.some((s) => s.done));
   const rows = active.exercises.flatMap((e, pos) =>
@@ -408,31 +491,53 @@ function FinishSheet({ open, active, elapsed, onClose, onDone }: { open: boolean
     };
     const apply = (s: State): State => ({ ...s, workouts: active.editId ? s.workouts.map((x) => (x.id === active.editId ? { ...x, ...w } : x)) : [...s.workouts, w], checkins: [...s.checkins, { user_id: active.userId, day: active.day, source: "workout" }] });
     const before = new Set(allPRs(state, active.userId).map((p) => `${p.exerciseId}|${p.type}|${p.day}`));
+    const weekBefore = weekProgress(state, active.userId);
+    const weekAfter = weekProgress(apply(state), active.userId);
     const newPrs = allPRs(apply(state), active.userId).filter((p) => p.workoutId === tempId && p.type === "1RM" && !before.has(`${p.exerciseId}|${p.type}|${p.day}`));
     const started = Date.now();
     try {
       await c.run(async () => {
         await act("saveWorkout", { id: active.editId ?? undefined, name: active.name, day: active.day, started_at: active.startedAt, duration_min: active.editId ? undefined : elapsed, notes, energy, sets: rows }, apply);
         if (saveTpl) {
-          const items = active.exercises.map((e) => ({ exerciseId: e.exerciseId, note: e.note, sets: e.sets.filter((s) => s.reps).map((s) => ({ kind: s.kind, kg: +s.kg || 0, reps: +s.reps })) }));
-          await act("saveTemplate", { id: active.templateId ?? undefined, name: active.name, items });
+          const items = active.exercises.map((e) => ({ exerciseId: e.exerciseId, note: e.note, superset: e.superset, sets: e.sets.filter((s) => s.reps).map((s) => ({ kind: s.kind, kg: +s.kg || 0, reps: +s.reps })) }));
+          const opts = active.templateId ? state.templates.find((t) => t.id === active.templateId)?.options : undefined;
+          await act("saveTemplate", { id: active.templateId ?? undefined, name: active.name, items, options: opts });
         }
       });
       const wait = Math.max(0, 750 - (Date.now() - started));
       setTimeout(() => {
-        if (newPrs.length) setPrs(newPrs.map((p) => `${state.exercises.find((e) => e.id === p.exerciseId)?.name}: ${p.value} kg est. 1RM`));
-        else { toast("Workout saved 💪"); onDone(); }
+        if (active.editId) { toast("Workout updated"); onDone(); return; }
+        setResult({ prs: newPrs.map((p) => `${state.exercises.find((e) => e.id === p.exerciseId)?.name}: ${p.value} kg est. 1RM`), week: weekAfter, wasHit: weekBefore.hit });
       }, wait);
     } catch (e) { toast((e as Error).message); }
   };
 
-  if (prs) return (
-    <Sheet open onClose={onDone} title="New PRs!">
-      <motion.div initial={{ scale: 0.4, rotate: -12, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} transition={{ type: "spring", stiffness: 300, damping: 14 }} className="text-center text-6xl">🏆</motion.div>
-      <div className="mt-4 grid gap-2">{prs.map((p, i) => <Reveal key={p} delay={0.15 + i * 0.12} from="left"><div className="rounded-xl bg-gold/15 p-3 text-center font-semibold text-gold">⭐ {p}</div></Reveal>)}</div>
-      <button className="mt-4 min-h-[52px] w-full rounded-2xl bg-accent font-semibold" onClick={onDone}>Nice</button>
-    </Sheet>
-  );
+  if (result) {
+    const under = active.estimate ? active.estimate - elapsed : null;
+    const goalJustHit = result.week.hit && !result.wasHit;
+    return (
+      <Sheet open onClose={onDone} title="Workout done">
+        <motion.div initial={{ scale: 0.4, rotate: -12, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} transition={{ type: "spring", stiffness: 300, damping: 14 }} className="text-center text-6xl">{result.prs.length ? "🏆" : "🔥"}</motion.div>
+        <Reveal delay={0.1}>
+          <div className="mt-2 text-center">
+            <div className="text-3xl font-extrabold">Done in {Math.max(1, elapsed)} min</div>
+            {under !== null && <div className="mt-1 text-sm text-muted">{under >= 0 ? `${under === 0 ? "Right on" : `${under} min under`} the ~${active.estimate} min plan` : `${-under} min over the ~${active.estimate} min plan`}</div>}
+          </div>
+        </Reveal>
+        <Reveal delay={0.2}>
+          <div className="mt-4 flex items-center gap-3 rounded-2xl bg-card p-3">
+            <WeekRing done={result.week.done} goal={result.week.goal} />
+            <div className="text-sm">
+              <b>{goalJustHit ? "Weekly goal hit! 🎉" : result.week.hit ? "Bonus session this week 💪" : `${result.week.goal - result.week.done} more to hit this week's goal`}</b>
+              <div className="text-xs text-muted">{result.week.done} of {result.week.goal} sessions this week</div>
+            </div>
+          </div>
+        </Reveal>
+        {result.prs.length > 0 && <div className="mt-3 grid gap-2">{result.prs.map((p, i) => <Reveal key={p} delay={0.3 + i * 0.12} from="left"><div className="rounded-xl bg-gold/15 p-3 text-center font-semibold text-gold">⭐ New PR · {p}</div></Reveal>)}</div>}
+        <button className="mt-4 min-h-[52px] w-full rounded-2xl bg-accent font-semibold" onClick={onDone}>Nice</button>
+      </Sheet>
+    );
+  }
 
   return (
     <Sheet open={open} onClose={onClose} title="Finish workout">
@@ -440,10 +545,10 @@ function FinishSheet({ open, active, elapsed, onClose, onDone }: { open: boolean
       <textarea className={`${inputCls} mt-3`} rows={2} placeholder="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} />
       <div className="mt-3 text-xs text-muted">How did it feel?</div>
       <TiltSlider label="Energy" min={1} max={10} value={energy} onChange={setEnergy} format={(v) => <span className="flex items-center gap-1">{ENERGY[v - 1]} {v}/10</span>} />
-      <label className="mt-3 flex min-h-[52px] items-center gap-3 rounded-xl bg-card p-3 text-sm">
+      {!active.easy && <label className="mt-3 flex min-h-[52px] items-center gap-3 rounded-xl bg-card p-3 text-sm">
         <input type="checkbox" className="h-5 w-5 accent-[#2f9bff]" checked={saveTpl} onChange={(e) => setSaveTpl(e.target.checked)} />
         {active.templateId ? "Update the template with today's numbers" : "Save as a new template"}
-      </label>
+      </label>}
       <ConfirmButton className="mt-4 w-full text-lg" state={c.state} disabled={!rows.length} idle="Save workout" done="Saved" onClick={submit} />
     </Sheet>
   );

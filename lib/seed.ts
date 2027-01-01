@@ -67,7 +67,7 @@ export const SEED_TEMPLATES: { name: string; day: string; exercises: SeedEx[] }[
     name: "Chest and Triceps",
     day: "2026-12-12",
     exercises: [
-      { name: "Bench Press (Barbell)", note: "Incline", last: [s(35.5, 22), s(80.5, 2), s(55.5, 5, "F"), s(45.5, 8, "F")] },
+      { name: "Bench Press (Barbell)", note: "Incline", last: [s(35.5, 22, "W"), s(80.5, 2), s(55.5, 5, "F"), s(45.5, 8, "F")] },
       { name: "Lateral Raise (Cable)", last: [s(30, 7), s(25, 10), s(25, 10)] },
       { name: "Chest Fly (Band)", note: "Weight is band resistance (+kg)", last: [s(50, 8, "W"), s(65, 8), s(65, 6, "F")] },
       { name: "Shoulder Press (Machine)", last: [s(25, 10), s(45, 6), s(40, 8)] },
@@ -82,6 +82,36 @@ export const SEED_TEMPLATES: { name: string; day: string; exercises: SeedEx[] }[
       { name: "Hip Adductor (Machine)", last: [s(65, 10), s(75, 10), s(75, 10)] },
       { name: "Hip Abductor (Machine)", last: [s(75, 10), s(85, 10), s(85, 10)] },
       { name: "Triceps Extension (Machine)", last: [s(22.5, 12), s(25, 8), s(25, 7, "F")], target: [s(25, 8), s(25, 8), s(25, 8)] },
+    ],
+  },
+];
+
+/** Quick full-body templates: 2 hard sets per exercise, antagonist supersets, 90 s rest, easy 1-set start for 2 weeks. */
+type QuickItem = { name: string; note?: string; superset?: number; sets: SeedSet[] };
+export const QUICK_TEMPLATES: { name: string; options: { easyStart: boolean; restSec: number }; items: QuickItem[] }[] = [
+  {
+    name: "Quick A",
+    options: { easyStart: true, restSec: 90 },
+    items: [
+      { name: "Bench Press (Barbell)", note: "Incline", sets: [s(35.5, 12, "W"), s(55.5, 8), s(50, 8)] },
+      { name: "Lat Pulldown - Wide Grip (Cable)", sets: [s(77.5, 10), s(77.5, 10)] },
+      { name: "Leg Extension (Machine)", superset: 1, sets: [s(80, 10), s(80, 10)] },
+      { name: "Seated Leg Curl (Machine)", superset: 1, sets: [s(65, 10), s(65, 10)] },
+      { name: "Lateral Raise (Cable)", superset: 2, sets: [s(25, 10), s(25, 10)] },
+      { name: "Preacher Curl (Machine)", superset: 2, sets: [s(35, 10), s(35, 10)] },
+    ],
+  },
+  {
+    name: "Quick B",
+    options: { easyStart: true, restSec: 90 },
+    items: [
+      { name: "Leg Press (Machine)", note: "New: pick a weight you can do for 10 to 12", sets: [s(40, 10, "W"), s(80, 10), s(80, 10)] },
+      { name: "Seated Row (Cable)", superset: 1, sets: [s(70, 10), s(70, 10)] },
+      { name: "Shoulder Press (Machine)", superset: 1, sets: [s(40, 8), s(40, 8)] },
+      { name: "Chest Fly (Band)", superset: 2, note: "Weight is band resistance (+kg)", sets: [s(65, 8), s(65, 8)] },
+      { name: "Triceps Extension (Machine)", superset: 2, sets: [s(25, 8), s(25, 8)] },
+      { name: "Hip Adductor (Machine)", superset: 3, sets: [s(75, 10), s(75, 10)] },
+      { name: "Hip Abductor (Machine)", superset: 3, sets: [s(85, 10), s(85, 10)] },
     ],
   },
 ];
