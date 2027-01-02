@@ -227,6 +227,30 @@ async function runMigrations(tx: any) {
     }
   });
 
+  // Nimish's bench is always incline: give it its own exercise and move his history, templates and settings onto it.
+  await run("2027-01-incline-bench", async () => {
+    if (!nimish) return;
+    const [flat] = await tx`select id from exercises where name = 'Bench Press (Barbell)'`;
+    const [incl] = await tx`insert into exercises (name, muscle, equipment) values ('Incline Bench Press (Barbell)', 'Chest', 'Barbell')
+      on conflict (name) do update set name = excluded.name returning id`;
+    if (!flat) return;
+    await tx`update sets set exercise_id = ${incl.id} where exercise_id = ${flat.id} and workout_id in (select id from workouts where user_id = ${nimish.id})`;
+    await tx`insert into exercise_settings (user_id, exercise_id, rep_min, rep_max, increment, overload_on, goal_1rm, rest_sec)
+      select user_id, ${incl.id}, rep_min, rep_max, increment, overload_on, goal_1rm, rest_sec from exercise_settings where user_id = ${nimish.id} and exercise_id = ${flat.id}
+      on conflict do nothing`;
+    await tx`delete from exercise_settings where user_id = ${nimish.id} and exercise_id = ${flat.id}`;
+    const tpls = await tx`select id, items from templates where user_id = ${nimish.id}`;
+    for (const t of tpls) {
+      let changed = false;
+      const items = (t.items as { exerciseId: number; note?: string }[]).map((it) => {
+        if (it.exerciseId !== flat.id) return it;
+        changed = true;
+        return { ...it, exerciseId: incl.id, note: (it.note ?? "").trim().toLowerCase() === "incline" ? "" : it.note };
+      });
+      if (changed) await tx`update templates set items = ${tx.json(items)} where id = ${t.id}`;
+    }
+  });
+
   // Quick A / Quick B: short full-body workouts with supersets (about 5 to 8 hard sets per muscle per week).
   await run("2027-01-quick-templates", async () => {
     if (!nimish) return;

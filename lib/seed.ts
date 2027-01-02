@@ -9,7 +9,7 @@ export const SEED_EXERCISES: { name: string; muscle: string; equipment: string }
   { name: "Preacher Curl (Machine)", muscle: "Arms", equipment: "Machine" },
   { name: "Hammer Curl (Dumbbell)", muscle: "Arms", equipment: "Dumbbell" },
   { name: "Bicep Curl (Barbell)", muscle: "Arms", equipment: "Barbell" },
-  { name: "Bench Press (Barbell)", muscle: "Chest", equipment: "Barbell" },
+  { name: "Incline Bench Press (Barbell)", muscle: "Chest", equipment: "Barbell" },
   { name: "Lateral Raise (Cable)", muscle: "Shoulders", equipment: "Cable" },
   { name: "Chest Fly (Band)", muscle: "Chest", equipment: "Band" },
   { name: "Shoulder Press (Machine)", muscle: "Shoulders", equipment: "Machine" },
@@ -19,6 +19,7 @@ export const SEED_EXERCISES: { name: string; muscle: string; equipment: string }
   { name: "Hip Abductor (Machine)", muscle: "Legs", equipment: "Machine" },
   { name: "Triceps Extension (Machine)", muscle: "Arms", equipment: "Machine" },
   // Library
+  { name: "Bench Press (Barbell)", muscle: "Chest", equipment: "Barbell" },
   { name: "Squat (Barbell)", muscle: "Legs", equipment: "Barbell" },
   { name: "Deadlift (Barbell)", muscle: "Back", equipment: "Barbell" },
   { name: "Romanian Deadlift (Barbell)", muscle: "Legs", equipment: "Barbell" },
@@ -67,7 +68,7 @@ export const SEED_TEMPLATES: { name: string; day: string; exercises: SeedEx[] }[
     name: "Chest and Triceps",
     day: "2026-12-12",
     exercises: [
-      { name: "Bench Press (Barbell)", note: "Incline", last: [s(35.5, 22, "W"), s(80.5, 2), s(55.5, 5, "F"), s(45.5, 8, "F")] },
+      { name: "Incline Bench Press (Barbell)", last: [s(35.5, 22, "W"), s(80.5, 2), s(55.5, 5, "F"), s(45.5, 8, "F")] },
       { name: "Lateral Raise (Cable)", last: [s(30, 7), s(25, 10), s(25, 10)] },
       { name: "Chest Fly (Band)", note: "Weight is band resistance (+kg)", last: [s(50, 8, "W"), s(65, 8), s(65, 6, "F")] },
       { name: "Shoulder Press (Machine)", last: [s(25, 10), s(45, 6), s(40, 8)] },
@@ -93,7 +94,7 @@ export const QUICK_TEMPLATES: { name: string; options: { easyStart: boolean; res
     name: "Quick A",
     options: { easyStart: true, restSec: 90 },
     items: [
-      { name: "Bench Press (Barbell)", note: "Incline", sets: [s(35.5, 12, "W"), s(55.5, 8), s(50, 8)] },
+      { name: "Incline Bench Press (Barbell)", sets: [s(35.5, 12, "W"), s(55.5, 8), s(50, 8)] },
       { name: "Lat Pulldown - Wide Grip (Cable)", sets: [s(77.5, 10), s(77.5, 10)] },
       { name: "Leg Extension (Machine)", superset: 1, sets: [s(80, 10), s(80, 10)] },
       { name: "Seated Leg Curl (Machine)", superset: 1, sets: [s(65, 10), s(65, 10)] },
